@@ -1,0 +1,20 @@
+// Run with node test-ui.cjs; no network or database access.
+const {readFileSync}=require('node:fs');
+const vm=require('node:vm');
+const assert=require('node:assert/strict');
+const source=readFileSync(__dirname+'/static/app.js','utf8');
+const context=vm.createContext({Intl,crypto:require('node:crypto').webcrypto,document:{querySelector:()=>({})}});
+vm.runInContext(source.slice(0,source.lastIndexOf('boot().catch')),context);
+vm.runInContext(`auth={user:{role:'kasir'}}; day='2026-11-13';
+data={branches:[{id:1,name:'Cabang <uji>'}],services:[],people:[],payments:[],bookings:[],discounts:[],cash:[],queue:[],audit:[],rooms:[]};`,context);
+let html=vm.runInContext('dashboard()',context);
+assert.ok(html.includes('0 dari 0 bilik'));
+assert.ok(!html.includes('NaN'));
+assert.ok(html.includes('Cabang &lt;uji&gt;'));
+vm.runInContext(`data.rooms=[{name:'01',status:'digunakan'},{name:'02',status:'tersedia'},{name:'03',status:'menunggu dibersihkan'},{name:'04',status:'tersedia'}]`,context);
+html=vm.runInContext('dashboard()',context);
+assert.ok(html.includes('--occupancy:90deg'));
+assert.ok(html.includes('1 dari 4 bilik'));
+assert.ok(html.includes('data-page="operations"'));
+assert.ok(html.includes('data-page="reservations"'));
+console.log('UI checks passed: occupancy, empty rooms, escaping, navigation.');

@@ -1,0 +1,33 @@
+.venv/
+data/
+__pycache__/
+.pytest_cache/
+*.log
+backend/vendor/
+backend/var/
+backend/.env.local
+frontend/node_modules/
+frontend/.next/
+frontend/.env*.local
+frontend/.node-path.local
+
+# Local configuration and runtime data
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.db
+*.db-*
+*.key
+*.pem
+*.p12
+*.pfx
+*.py[cod]
+
+# Editor and operating system files
+.DS_Store
+Thumbs.db

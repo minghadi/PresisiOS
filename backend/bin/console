@@ -1,0 +1,6 @@
+#!/usr/bin/env php
+<?php
+require dirname(__DIR__).'/vendor/autoload.php';
+if (is_file(dirname(__DIR__).'/.env.local')) { (new Symfony\Component\Dotenv\Dotenv())->load(dirname(__DIR__).'/.env.local'); }
+$application = new Symfony\Bundle\FrameworkBundle\Console\Application(new App\Kernel($_ENV['APP_ENV'] ?? 'prod',false));
+$application->run();

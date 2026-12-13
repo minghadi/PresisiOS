@@ -1,0 +1,186 @@
+# PresisiOS
+
+Kamalaya Operations — Symfony + React / Next.js.
+
+Backend memakai Symfony 7.4 LTS dan PHP 8.2+, frontend memakai React 19 dan Next.js 16 App Router. Data operasional disimpan di SQLite melalui PDO. PHP memerlukan extension `pdo_sqlite`, `mbstring`, `openssl`, dan `curl`. Frontend memerlukan Node.js 20.9+ dan npm. Composer memasang dependency backend.
+
+Jalankan dari folder ini pada PowerShell.
+
+```powershell
+.\install.ps1
+.\start.ps1
+```
+
+Buka [Kamalaya](http://127.0.0.1:4180). Next.js menerima permintaan browser dan meneruskan `/api/*` melalui Route Handler ke Symfony di port 4182. Kedua server mendengarkan loopback. `Ctrl+C` pada terminal launcher menghentikan keduanya. Log ada di `backend/var/`.
+
+Jika Node bawaan komputer masih versi 16, gunakan `install.ps1 -NodePath 'C:\path\node.exe'`. Path yang sudah diperiksa disimpan dalam `frontend/.node-path.local`, sehingga `start.ps1` dapat memakainya kembali. Komputer ini telah dikonfigurasi menggunakan runtime Node 24 yang tersedia di aplikasi Codex.
+
+## Struktur aplikasi
+
+| Folder | Fungsi |
+| --- | --- |
+| `backend/src/Kernel.php` | Symfony FrameworkBundle, container dependency injection, dan routing |
+| `backend/src/ApiController.php` | JSON API, session, CSRF, origin, dan transaksi database |
+| `backend/src/Operations.php` | Akses cabang, katalog, pegawai, reservasi, POS, kas, laporan, audit, dan backup |
+| `backend/src/AiService.php` | Chat, pengetahuan, Content Studio, dan kredensial integrasi |
+| `backend/src/CustomerService.php` | Profil customer, pencarian nama/telepon, riwayat kunjungan, dan log perubahan catatan |
+| `backend/schema.sql` | Struktur 30 tabel SQLite, termasuk riwayat komisi per terapis, Gift Voucher, Customer, catatan, dan StaffComm |
+| `frontend/app/` | Komponen React, halaman Next.js, Route Handler API, dan tema Kamalaya |
+
+## Migrasi data dan akun
+
+`install.ps1` menyalin database lama ketika `data/kamalaya.sqlite3` tersedia dan database tujuan belum ada. `VACUUM INTO` menghasilkan snapshot SQLite konsisten, termasuk data WAL yang sudah committed. Akun lama dengan hash Werkzeug PBKDF2 tetap dapat login. Akun baru memakai bcrypt dengan prehash SHA-256. Sesi Symfony baru dibuat saat login.
+
+Untuk sumber atau tujuan lain, jalankan perintah berikut. Tujuan harus berupa file baru.
+
+```powershell
+php backend/bin/import-legacy.php 'C:\backup\kamalaya.sqlite3' 'C:\tujuan\kamalaya.sqlite3'
+```
+
+Lokasi database runtime dapat diatur melalui environment server `DATABASE_PATH` atau `backend/.env.local`. `FRONTEND_ORIGIN` default `http://127.0.0.1:4180` dan `KAMALAYA_API_URL` pada server Next.js default `http://127.0.0.1:4182`. Environment lokal, database, dependency, dan hasil build diabaikan Git.
+
+Implementasi Flask terdahulu tersedia melalui `start-legacy.ps1` dan memakai database `data/kamalaya.sqlite3`. Pilih satu versi sebagai tempat pencatatan operasional, karena database hasil salinan berkembang secara independen.
+
+## Setup
+
+Isi nama/email/password owner dan dua nama cabang. Tidak ada akun default. Setelah masuk, tambahkan pengguna dan kompetensi terapis, atur libur/shift, isi harga layanan, catat kehadiran, lalu buka sesi kas. Tarif Rp130.000 tidak otomatis menjadi harga final. Alokasi bilik tidak digunakan.
+
+## Tersedia
+
+Login dengan hash password, sesi dan CSRF; owner setara; akses per cabang; katalog Produk / Jasa; pegawai dan assignment jasa; jadwal tetap serta pengecualian; kehadiran; reservasi dengan pemeriksaan kapasitas; giliran otomatis saat mulai; POS; pembayaran satu metode; persetujuan diskon; pembatalan berbayar hangus; sesi kas bersama; rekap pembayaran; audit; CSV; backup SQLite; struk melalui dialog cetak browser.
+
+Form **Tambah pengguna** menempatkan Peran setelah Nama, dengan Terapis pada pilihan kedua. Untuk Terapis, email/password tidak ditampilkan dan tidak wajib di API. Terapis baru tanpa kredensial dicatat sebagai pegawai tanpa akses login; kredensial akun lama dipertahankan saat profil diedit tanpa email/password. Peran lain memerlukan email dan password saat membuat akun atau mengaktifkan akses login.
+
+**POS kasir** menampilkan tabel **Agenda reservasi**, diperbarui setiap lima detik, dengan tombol **Payment** pada layanan yang belum lunas dan tidak dibatalkan. Agenda mencakup tanggal terpilih serta tagihan tanggal sebelumnya. Reservasi baru dibuat melalui tabel alokasi terapis pada menu Reservasi.
+
+**Kas & Pembayaran** berada dalam submenu POS kasir, bersama Agenda reservasi. Buka POS kasir untuk menampilkan kedua submenu.
+
+Detail reservasi menampilkan lima aksi **Datang, Mulai, Selesai, Batalkan, Struk**. Aksi diaktifkan sesuai status: kedatangan dicatat saat reservasi masih menunggu pada tanggal yang sama, mulai memerlukan kedatangan tercatat, selesai memerlukan terapi berlangsung, dan pembatalan hanya sebelum mulai. Ketiga timestamp (`customer_arrived_at`, `actual_start`, `actual_end`) memakai jam server WIB; input timestamp dari browser tidak dipakai. Datang idempotent, sehingga pengulangan tidak mengubah waktu pertama. Waktu mulai/selesai tidak boleh mendahului kejadian sebelumnya. Timestamp terlihat pada detail, tabel agenda, riwayat Customer, struk, serta CSV. Batas durasi treatment dan pengecualian Owner tetap berlaku.
+
+Tombol **Beli Gift Voucher** membuka pembelian tersendiri: customer tersimpan atau baru, harga/nilai voucher yang dimasukkan manual dalam rupiah bulat positif, serta metode pembayaran. Nominal pembelian sama dengan nilai voucher. Sesi kas hari ini wajib terbuka; tunai memerlukan uang diserahkan yang cukup, sementara non-tunai memerlukan referensi dan konfirmasi bukti. Pembayaran dan kode unik `KGV-…` disimpan bersamaan, dengan request key untuk mencegah penerbitan ganda saat pengulangan permintaan. Struk voucher bisa dibuka kembali dari POS. Penjualan tercatat dalam profil Customer, penerimaan harian, laporan, CSV (kolom `type`/`voucher_code`), audit dan backup; pembayaran tunai menambah saldo kas yang diharapkan. Voucher tidak dihitung sebagai treatment atau komisi terapis. Kode voucher dan data pembelinya tidak ditambahkan ke snapshot Chat AI. Penukaran voucher, saldo parsial, kedaluwarsa, dan refund belum termasuk fitur pembelian ini.
+
+## Kebijakan implementasi awal untuk ditinjau
+
+Pada menu **Reservasi**, tarik slot kosong ke atas atau ke bawah dalam satu kolom terapis untuk membuka form reservasi. Pilihan 30/60/90/120 menit mengisi tanggal, jam mulai, terapis, jenis `reservasi`, dan durasi treatment. Klik satu slot atau fokuskan lalu tekan Enter untuk memilih 30 menit. Tombol **Reservasi baru** mengarahkan ke tabel. Pilihan ditolak jika melewati jadwal terisi, waktu lampau, terapis nonaktif/libur, batas shift, atau jam tutup; pengecekan mencakup buffer kedatangan 15 menit. Lepas di luar kolom atau tekan Escape untuk membatalkan. Form memakai pemilih customer dan layanan yang sama dengan POS; penyimpanan memeriksa ulang kapasitas, kompetensi, dan alokasi terapis di dalam transaksi database.
+
+- Tanpa pilihan terapis, reservasi menahan kapasitas kompeten dan penugasan dilakukan saat mulai pelayanan. Hari pembanding adalah hari terakhir hadir sebelum tanggal pelayanan, sesuai persetujuan pengguna.
+- Giliran dipakai saat mulai. Urutan dapat disesuaikan melalui Operasional → Giliran terapis; setelah treatment dimulai, terapis terpilih berpindah ke urutan terakhir bila urutan manual dipakai. Tanpa urutan manual, aturan giliran sebelumnya tetap berlaku.
+- Satu transaksi satu treatment, pelunasan penuh satu metode. Rombongan dan pembayaran sebagian belum tersedia.
+- Catat Kehadiran hanya menampilkan terapis aktif. Akses pencatatan dan pengelolaan jadwal mengikuti tabel alokasi akses; waktu hadir memakai jam server. Pengecualian mengubah jam/hari masa depan; penugasan aktif perlu diselesaikan dahulu.
+- Reservasi lewat toleransi tidak bisa langsung dimulai. Kebijakan no-show/reschedule/koreksi keuangan belum diotomatisasi.
+- Non-tunai diperiksa manual oleh kasir dengan referensi bukti. Tidak terhubung bank/payment gateway.
+- Owner dapat mencatat treatment selesai lebih awal dengan alasan.
+- Kasir penutup dipilih saat buka kas. Treatment berlangsung dan tagihan hari ini/sebelumnya harus selesai sebelum tutup. Mutasi kas mengikuti akses Kelola pada Kas & pembayaran dan Penyesuaian kas.
+
+## Data dan backup
+
+Menu **Customer** tersedia untuk Owner, Manager, dan Kasir, mengikuti akses cabang. Pencarian mendukung nama dan nomor telepon, termasuk format `08…`/`+62…`. Profil menampilkan seluruh treatment/reservasi, harga, diskon, tagihan, pembayaran, dan terapis. Catatan khusus profil dan catatan per kunjungan memiliki log permanen: isi sebelum/sesudah, ID dan nama staff saat mengubah, waktu WIB, serta nomor revisi. Edit dari tab lama ditolak bila revisinya sudah berubah; catatan kosong dapat disimpan untuk menghapus isi dengan tetap menyimpan jejaknya. Isi catatan tidak dimasukkan ke audit umum atau snapshot Chat AI.
+
+POS menyediakan pemilih customer tersimpan. Transaksi tanpa pilihan profil akan mencocokkan **nama dan nomor telepon yang sama dalam cabang yang sama**. Nama yang sama dengan nomor berbeda tidak digabung. Tanpa nomor telepon, pilih profil tersimpan secara eksplisit pada kunjungan berikutnya. Migrasi menautkan transaksi lama dengan aturan yang sama, mempertahankan snapshot nama/telepon transaksi, dan membuat backup `pre-customer-*.sqlite3` sebelum mengubah transaksi yang sudah ada. Profil lintas cabang tetap terpisah.
+
+Database aktif berada di `backend/var/kamalaya.sqlite3`. Backup dapat diunduh owner dari Pengguna & cabang. Backup mengandung informasi bisnis, hash password, dan ciphertext kredensial integrasi. Simpan secara privat.
+
+Untuk pemulihan, hentikan kedua server, cadangkan database aktif beserta file WAL/SHM, lalu tempatkan backup pada lokasi database baru dan arahkan `DATABASE_PATH` ke sana. Jalankan aplikasi kembali dan periksa login serta transaksi. Kredensial DPAPI memerlukan akun Windows yang sama. Pemulihan pada mesin cabang lain belum diuji.
+
+## Pengujian
+
+```powershell
+node backend/tests/integration.mjs
+php backend/bin/console about
+cd frontend
+npm run build
+```
+
+Gunakan runtime Node 20.9+ yang sama dengan launcher. Tes integrasi memulai server Symfony pada port 14182, menggunakan database sementara, dan menghentikannya setelah selesai. Versi komisi personal dan lifecycle reservasi lolos 655 pemeriksaan HTTP, tujuh tes timeline/pemilihan waktu, pemeriksaan sintaks PHP, dan build produksi Next.js. Cakupan baru meliputi komisi per terapis, isolasi antar terapis, riwayat tanggal berlaku, penolakan perubahan komisi lewat master/Settings, migrasi tarif lama, kedatangan idempotent, penolakan timestamp dari client, urutan datang/mulai/selesai, akses role/cabang, serta seluruh pemeriksaan akun, voucher, kas, Customer, dan CSV sebelumnya.
+
+Mode `node backend/tests/integration.mjs --ui` mempertahankan database sementara setelah tes dan menjalankan frontend terpisah pada `http://localhost:14180`; Ctrl+C menghentikan server dan menghapus data uji. Browser diuji pada pembuatan terapis tanpa email/password, pergantian Peran yang menampilkan field kredensial, pembelian voucher manual Rp175.000/tunai Rp200.000 dengan kembalian Rp25.000 dan struk, serta Payment Rp130.000 pada reservasi berlangsung. Saldo kas hasil gabungan Rp305.000 dikonfirmasi melalui UI. Form voucher juga diperiksa pada lebar ponsel 390 px. Seluruh mutasi browser tersebut memakai database sementara, terpisah dari database operasional.
+
+Pengujian browser terbaru memastikan submenu POS → Kas & Pembayaran, perubahan komisi personal 40% ke 35% melalui StaffComm, tidak adanya field komisi di Edit pengguna, dan alur lengkap Datang → Mulai → Selesai hingga ketiga timestamp ditampilkan. Penyelesaian lebih awal memakai alasan pengecualian Owner pada fixture. Migrasi database operasional juga dibandingkan dengan snapshot dan seluruh nilai booking yang sudah ada tetap sama.
+
+Pemeriksaan mencakup setup, login baru dan PBKDF2 lama, CSRF/origin, akses peran/cabang, kapasitas/kompetensi, reservasi tanpa bilik, pembayaran idempotent, diskon, selesai treatment, tutup kas, pembatalan, backup, CSV, pembatasan login, pembatalan sesi akun nonaktif, serta penyimpanan kredensial DPAPI. Browser diuji memakai database uji pada login, POS, perubahan durasi, simpan pengetahuan, menu owner, serta lebar desktop 1440 px dan ponsel 390 px. Seluruh 17 tabel hasil impor dibandingkan dengan sumber dan lolos integrity check.
+
+## Batas versi ini
+
+Ini versi lokal untuk uji operasional, belum semua keputusan terbuka FRD diselesaikan. Belum ada edit/reschedule booking, koreksi/refund, pemulihan akun lewat email, integrasi printer langsung, deployment internet, multi-cabang melalui jaringan, offline sync, marketing, inventory, pembukuan penuh, OKR, atau AI agent. Dashboard berisi data aktual yang dimasukkan, bukan demo. Penilaian visual browser, printer fisik, dan uji pengguna cabang masih diperlukan sebelum produksi.
+
+
+## Chat AI dan Pengetahuan AI
+
+Chat berada di kanan bawah setelah login. Owner mengelola konteks melalui menu Pengetahuan AI: judul, isi, akses owner/seluruh tim, serta aktif/nonaktif. Catatan disimpan di SQLite dan termasuk backup. Catatan tidak aktif tidak dikirim ke model.
+
+Jalankan `powershell -ExecutionPolicy Bypass -File setup-ai.ps1` lalu masukkan API key pada prompt tersembunyi. Key disimpan pada environment user Windows, bukan browser/database. Buka terminal baru dan restart server. Model default `gpt-4.1-mini`, dapat diubah dengan environment `OPENAI_MODEL`. Status “dikonfigurasi” hanya menunjukkan key tersedia, bukan bukti koneksi berhasil.
+
+Setiap chat mengirim snapshot yang diizinkan serta catatan aktif ke OpenAI Responses API, dengan `store=false`. Tetap berlaku kebijakan pemrosesan data penyedia; ini bukan model offline. Riwayat chat hanya berada di memori tab, dibersihkan pada logout/pergantian akun atau Chat baru. API berbayar terpisah. Password/hash dan kunci sesi tidak dikirim.
+
+Owner mendapat snapshot cabang terpilih ditambah ringkasan seluruh waktu per cabang, 200 treatment terbaru, data tim, dan 100 sesi kas terbaru. Pegawai hanya mendapat snapshot sesuai aksesnya; catatan owner tidak dikirim. Snapshot bukan seluruh histori tanpa batas. Belum ada pencarian semantik dokumen, upload PDF, atau akses Obsidian otomatis; masukkan konteks lewat editor. AI baca saja, tanpa alat perubahan transaksi. Jawaban perlu diperiksa terhadap sumber sebelum menjadi keputusan bisnis.
+
+Versi Symfony sudah diuji untuk penolakan akses menu privat, kondisi tanpa API key, dan aturan gate QC/PM. Panggilan model nyata dan layanan eksternal belum diuji pada migrasi ini.
+
+
+## Content Studio — tambahan 1 November 2026
+
+Menu khusus owner mengintegrasikan kebutuhan RANGKUMAN-PROYEK-KAMALAYA.md ke dashboard: brief Instagram Reels/TikTok, durasi 20/30/40 detik, gaya, tujuan, bukti riset, draft database, editor/revisi, unduhan teks, dan hasil lima tahap. Empat peran AI dijalankan sebagai panggilan model berurutan dengan konteks bersama, bukan empat proses agen otonom. Klik Jalankan tahap berikut untuk setiap tahap.
+
+Urutan: Research → QC Research → Script Writer → QC Script → Project Manager. Menggunakan koneksi OpenAI yang sama dengan chat dan pengetahuan aktif. Tidak melakukan pencarian internet otomatis: owner memasukkan sumber, tanggal observasi dan bukti. Tidak ada publikasi, DM, atau iklan otomatis. Tidak menggunakan riwayat localStorage dari prototipe port 4173.
+
+Kelulusan dihitung server dari nilai terendah QC Script dan PM per dimensi: total tertimbang minimal 9 sebelum pembulatan, tiap dimensi minimal 8, merek/akurasi minimal 9, lima gate harus true, bukti/alasan evaluasi terisi, dan evaluasi pass. Ini evaluasi AI atas bukti yang diberikan, bukan verifikasi kebenaran sumber independen. Owner menyetujui hanya versi berstatus ready. Edit membatalkan evaluasi sebelumnya dan mengulang dari riset, maksimal tiga revisi. Draft HOLD perlu direvisi. Tahap terputus karena restart menjadi HOLD.
+
+Batas: belum ada collector tren, loop revisi otomatis, performance analytics, knowledge graph, animasi karakter dari prototipe, atau penilaian manusia per dimensi. Koneksi model langsung belum diuji tanpa API key; uji integrasi memakai jawaban stub. Dokumen sumber asli dan aplikasi prototipe tidak diubah.
+
+
+## Integrasi API: Firecrawl, Apify, Bright Data
+
+Owner dapat membuka menu Integrasi API untuk menambah, mengganti, atau menghapus key. Key dienkripsi dengan Windows DPAPI untuk akun Windows server sebelum disimpan ke SQLite. API hanya mengembalikan empat karakter terakhir dan status tersimpan; tidak mengembalikan key lengkap. Log audit hanya mencatat penyedia/aksi. Key tidak dimasukkan ke konteks AI dan database tetap diabaikan Git.
+
+Fitur ini menyimpan kredensial saja: belum ada uji koneksi provider, collector scraping, atau pemakaian otomatis dalam Content Studio. Menghapus key lokal tidak mencabut key di provider. Backup memuat ciphertext terikat akun Windows; pada komputer/akun Windows lain key perlu dimasukkan ulang. Server harus tetap lokal; HTTPS dan peninjauan keamanan diperlukan sebelum deployment jaringan.
+
+## Tema Warm Future — 13 November 2026
+
+Dashboard mengikuti output/pdf/Kamalaya-Design-Guidelines-v1.0.md: krem, Heritage Brown, Deep Ink, copper, dan emas; Georgia untuk judul dan Arial untuk informasi. Logo PNG asli dipertahankan. Tema versi Next.js berada di `frontend/app/globals.css`, dan komponen dashboard berada di `frontend/app/dashboard.js`.
+
+Ringkasan menampilkan persentase terapis melayani berdasarkan status aktual, terpisah dari filter tanggal pembayaran. Menu operasional diprioritaskan sebelum fitur AI. Tampilan mendukung ponsel, navigasi keyboard, dan reduced motion. 
+
+Pengujian tema pada versi Next.js mencakup desktop/390 px, navigasi POS, pergantian durasi, serta menu owner Integrasi API dan Pengetahuan AI. Formulir simpan pengetahuan diuji menggunakan database terpisah.
+
+## StaffComm — 27 November 2026
+
+Secara default, menu StaffComm dan API `/api/hrd*` tersedia untuk Owner dan Manager. Owner dapat menyesuaikan akses role dari Settings → Alokasi akses. Owner dapat mengakses semua cabang, sedangkan Manager mengikuti cabang penugasannya. Owner membuat akun Manager dari Settings → Pengguna. Settings → Uang harian tersedia untuk kedua peran tersebut pada cabang yang diizinkan.
+
+Perhitungan Komisi menyediakan periode tanggal dengan default bulan berjalan dalam WIB, selector terapis, ringkasan dan rincian treatment, kehadiran, serta denda. Dasar komisi adalah pembayaran setelah diskon untuk treatment selesai dan lunas, dikelompokkan menurut tanggal selesai. Tarif awal 25%, dengan pembulatan ke rupiah per treatment. Uang harian awal Rp25.000 dihitung sekali per tanggal hadir. Estimasi penerimaan adalah komisi ditambah uang harian dikurangi denda pada periode itu. Terapis dan kehadiran mengikuti penempatan cabang pegawai saat ini.
+
+Komisi menjadi atribut personal terapis, dengan riwayat bertanggal pada `hrd_therapist_commissions` dan default 25%. StaffComm → Perhitungan Komisi → Komisi per terapis menyediakan Edit komisi dan riwayat masing-masing terapis. Hanya endpoint POST `/api/hrd/commissions` dengan akses Kelola komisi StaffComm yang dapat mengubahnya; form Tambah/Edit pengguna tidak menampilkan komisi dan endpoint master pengguna menolak atribut komisi. Tarif pada tanggal treatment selesai dipakai untuk perhitungan. Uang harian tetap per cabang dan mengikuti tanggal hadir. Pengaturan tanggal berlaku yang sama diperbarui saat disimpan kembali; tanggal lampau menghitung ulang estimasi sejak tanggal tersebut.
+
+Migrasi membuat snapshot `pre-arrival-commission-*.sqlite3`, menambahkan timestamp kedatangan tanpa mengarang waktu untuk data lama, dan menyalin seluruh tarif komisi cabang yang sudah ada ke riwayat personal terapis yang bersangkutan. ID pengguna, kredensial, booking, dan transaksi keuangan tetap dipertahankan.
+
+Pelanggaran & Denda mencatat pegawai cabang, tanggal kejadian, deskripsi, nominal termasuk nol, pembuat catatan, dan waktu pencatatan. Pengulangan permintaan simpan dengan request key yang sama menghasilkan satu catatan. Catatan denda memakai periode tanggal kejadian, terpisah dari tanggal pencatatan. Audit StaffComm disembunyikan dari kasir dan data StaffComm tidak dimasukkan ke snapshot AI.
+
+Database lama dimigrasikan otomatis untuk menerima role manager. Sebelum perubahan constraint users, aplikasi membuat snapshot pre-hrd-*.sqlite3 di direktori database. Migrasi mempertahankan ID, hash password, dan foreign key. Tes integrasi mencakup migrasi database lama, isolasi role/cabang, batas periode, pembulatan uang, komisi personal menurut tanggal, serta pencegahan catatan denda ganda. Hasil terbaru lolos 655 pemeriksaan HTTP dan build Next.js.
+
+## Alokasi akses dan penghapusan bilik
+
+Settings → Alokasi akses menampilkan seluruh fitur × Owner/Manager/Kasir/Terapis/OB. Owner memilih Tanpa akses, Lihat, atau Kelola, lalu menyimpan satu tabel. Server memeriksa akses pada setiap permintaan; sesi yang sudah aktif ikut berubah tanpa login ulang. Navigasi dan tombol mengikuti izin terbaru melalui polling 5 detik. Tabel memakai revisi untuk menolak penyimpanan dari tab lama dan menyimpan jejak perubahan ke audit.
+
+Akses Owner dan backup seluruh database tetap dilindungi agar administrasi tidak terkunci dan data lintas cabang tidak terbuka. Pengguna selain Owner tetap terbatas pada cabang penugasan; administrator pengguna tidak dapat mengubah Owner/akun sendiri atau membuat peran dengan akses lebih tinggi. Pengaturan komisi serta denda memerlukan akses StaffComm; penyesuaian kas memerlukan akses Kelola kas. Pilihan Lihat pada fitur yang hanya memiliki tampilan memberi fungsi yang sama dengan Kelola.
+
+Pemilih, kolom, KPI, menu, pembersihan, dan pemeriksaan bentrok bilik dihapus. Reservasi baru memakai kapasitas serta jadwal terapis tanpa memerlukan bilik. Tabel dan atribut bilik lama hanya dipertahankan sebagai arsip historis, bukan alokasi aktif. Migrasi membuat snapshot pre-no-room-*.sqlite3 sebelum melonggarkan constraint room_id dan mempertahankan ID, pembayaran, catatan, indeks serta relasi booking lama. Endpoint kesiapan bilik mengembalikan 410; pengaturan bilik tidak tersedia.
+
+Catat Kehadiran hanya memuat terapis aktif dan API juga menolak role lain. Pengujian terbaru mencakup grant/revoke pada sesi aktif, akses lihat yang menolak mutasi, konflik revisi tabel akses, proteksi Owner, cabang, serta dua terapis yang dipesan bersamaan tanpa bilik.
+
+## Produk / Jasa, kompetensi, dan giliran manual
+
+Menu Jadwal Saya beserta izin dan data pribadinya telah dihapus. Pengaturan jadwal tim tetap melalui Jadwal & tim.
+
+Produk / Jasa menjadi menu utama pengganti pengaturan tarif. Mendukung tambah, edit, hapus, pencarian nama, filter jenis, harga, status aktif, dan durasi jasa 30/60/90/120 menit. Produk tidak memerlukan durasi atau terapis. Katalog berlaku bersama untuk semua cabang. Hak akses menggunakan izin catalog yang sudah ada, sehingga pengaturan role sebelumnya tetap berlaku. Penjualan produk fisik dan stok tidak ditambahkan dalam perubahan katalog ini.
+
+Penghapusan mengarsipkan item agar tidak dapat dipakai untuk reservasi baru. Booking lama menyimpan nama, durasi, dan harga saat dibuat. Assignment memakai ID jasa yang stabil, sehingga penggantian nama tidak menghilangkan kompetensi. Nama dan durasi yang sudah tercatat pada arsip tetap dilindungi dari duplikasi.
+
+Jadwal & tim → Assignment jasa terapis menampilkan setiap terapis aktif dan daftar jasa per durasi. Tombol Atur jasa mengubah kompetensi tanpa membuka profil pengguna atau komisi. Form pengguna juga memakai daftar jasa dinamis. Reservasi menyaring pilihan terapis berdasarkan jasa/durasi; server memeriksa kembali kompetensi, shift, kapasitas, dan bentrok. Penghapusan assignment ditolak bila akan membuat reservasi aktif kehilangan kapasitas kompeten. Perubahan menggunakan revisi dan audit.
+
+Operasional → Giliran terapis mendukung drag and drop melalui pegangan, tombol naik/turun, dan tombol panah keyboard pada pegangan. Urutan tersimpan otomatis per cabang dan tanggal, dipakai untuk penugasan otomatis, dan memindahkan terapis ke akhir setelah Mulai. Terapis yang tidak hadir, libur, beristirahat, sibuk, atau tidak memiliki kompetensi tetap dilewati. Tanggal lampau tidak dapat diubah. Pembaruan dari tab lama ditolak berdasarkan revisi dan kelengkapan daftar terapis aktif.
+
+Settings → Alokasi akses mencakup Urutan giliran terapis dan Assignment jasa terapis. Default Kelola giliran untuk Owner/Kasir; default Kelola assignment jasa untuk Owner/Manager/Kasir. Batas cabang dan validasi API tetap berlaku. Sebelum migrasi katalog, aplikasi membuat snapshot pre-catalog-queue-*.sqlite3, menyalin kompetensi nama lama ke ID setiap varian jasa, dan mempertahankan transaksi serta relasi historis.
+
+Validasi katalog/giliran: 655 pemeriksaan HTTP Symfony dan empat pemeriksaan melalui proxy Next.js (total 659), tujuh tes timeline, lint PHP, dan build produksi. Respons JSON di atas 64 KiB diuji melalui proxy; respons backend dibaca lengkap sebelum dikirim agar tidak tersendat pada streaming. Browser pada database terpisah menguji drag and drop beserta persistensi setelah reload, tambah/edit produk, tambah jasa, assignment kompetensi, penyaringan terapis dan penyimpanan reservasi jasa baru. Tidak ada data contoh yang ditambahkan ke database operasional.
+
+
+

@@ -8,21 +8,82 @@ class Database
 {
     public PDO $pdo;
     public bool $writing = false;
+    public readonly array $connection;
+    public const IDENTITY_TABLES = ['products','branches','users','services','rooms','cash','customers','gift_vouchers','bookings','payments','discounts','movements','audit','ai_knowledge','studio_drafts','hrd_violations','customer_note_changes','inventory_items','inventory_movements'];
 
-    public function __construct()
+    public function __construct(bool $initialize = true)
     {
-        $path = $_ENV['DATABASE_PATH'] ?? getenv('DATABASE_PATH') ?: dirname(__DIR__).'/var/kamalaya.sqlite3';
-        if (!is_dir(dirname($path))) {
-            mkdir(dirname($path), 0700, true);
+        $this->connection = DatabaseConnection::settings();
+        $this->pdo = DatabaseConnection::connect($this->connection);
+        if (!$initialize) return;
+        if ($this->isMySql()) {
+            $this->initializeMySql();
+            $this->ensureInventory();
+            return;
         }
-        $this->pdo = new PDO('sqlite:'.$path, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
-        $this->pdo->exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=15000; PRAGMA journal_mode=WAL;');
+        if ($this->isPostgres()) {
+            $this->initializePostgres();
+            $this->ensureInventory();
+            return;
+        }
         $this->pdo->exec(file_get_contents(dirname(__DIR__).'/schema.sql'));
         $this->migrateManagerRole();
         $this->migrateCustomers();
         $this->migrateArrivalAndCommission();
         $this->migrateOptionalRooms();
         $this->migrateCatalogAndQueue();
+    }
+
+    public function isPostgres(): bool
+    {
+        return $this->connection['driver'] === 'pgsql';
+    }
+
+    public function isMySql(): bool
+    {
+        return $this->connection['driver'] === 'mysql';
+    }
+
+    public function ensureInventory(): void
+    {
+        $exists = $this->isMySql()
+            ? $this->one("SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='inventory_movements'")
+            : ($this->isPostgres() ? ($this->one("SELECT to_regclass('public.inventory_movements') AS name")['name'] ?? null)
+            : $this->one("SELECT name FROM sqlite_master WHERE type='table' AND name='inventory_movements'"));
+        if (!$exists) $this->pdo->exec(file_get_contents(dirname(__DIR__).'/migrations/inventory.'.$this->connection['driver'].'.sql'));
+    }
+
+    public function initializeMySql(): void
+    {
+        if ($this->one("SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='application_migrations'")
+            && $this->one("SELECT name FROM application_migrations WHERE name='mysql-schema-v1'")) return;
+        if ($this->writing) throw new \LogicException('Skema MySQL harus diinisialisasi sebelum transaksi data.');
+        $this->pdo->exec(file_get_contents(dirname(__DIR__).'/schema.mysql.sql'));
+        $this->run('INSERT INTO application_migrations(name,applied_at) VALUES(?,?)', ['mysql-schema-v1', self::stamp()]);
+    }
+
+    public function prepare(string $sql): \PDOStatement
+    {
+        if ($this->isMySql()) {
+            // The application uses one canonical upsert/null-safe comparison syntax.
+            $sql = preg_replace('/\bIS NOT DISTINCT FROM\b/i', '<=>', $sql);
+            $sql = preg_replace('/\bON CONFLICT\s*\([^)]*\)\s*DO UPDATE SET\s*/i', 'ON DUPLICATE KEY UPDATE ', $sql);
+            $sql = preg_replace('/\bexcluded\.([a-z_]+)\b/i', 'VALUES($1)', $sql);
+        }
+        return $this->pdo->prepare($sql);
+    }
+
+    public function initializePostgres(): void
+    {
+        if ($this->one("SELECT to_regclass('public.application_migrations') AS name")['name'] !== null
+            && $this->one("SELECT name FROM application_migrations WHERE name='postgresql-schema-v1'")) return;
+        $ownTransaction = !$this->writing;
+        if ($ownTransaction) $this->begin();
+        try {
+            $this->pdo->exec(file_get_contents(dirname(__DIR__).'/schema.postgresql.sql'));
+            $this->run('INSERT INTO application_migrations(name,applied_at) VALUES(?,?) ON CONFLICT(name) DO NOTHING', ['postgresql-schema-v1', self::stamp()]);
+            if ($ownTransaction) $this->finish(true);
+        } catch (\Throwable $error) { if ($ownTransaction) $this->finish(false); throw $error; }
     }
 
     private function migrateCatalogAndQueue(): void
@@ -164,9 +225,22 @@ class Database
 
     public function rows(string $sql, array $args = []): array
     {
-        $query = $this->pdo->prepare($sql);
+        $query = $this->prepare($sql);
         $query->execute($args);
-        return $query->fetchAll();
+        $rows = $query->fetchAll();
+        if ($this->isMySql() && $rows) {
+            // MySQL returns integer SUM expressions as DECIMAL strings; retain JSON number semantics.
+            for ($i = 0; $i < $query->columnCount(); $i++) {
+                $meta = $query->getColumnMeta($i);
+                if (!in_array($meta['native_type'] ?? '', ['DECIMAL','NEWDECIMAL'], true)) continue;
+                foreach ($rows as &$row) {
+                    $value = $row[$meta['name']];
+                    if (is_string($value) && preg_match('/^-?\d+$/D', $value) && filter_var($value, FILTER_VALIDATE_INT) !== false) $row[$meta['name']] = (int)$value;
+                }
+                unset($row);
+            }
+        }
+        return $rows;
     }
 
     public function one(string $sql, array $args = []): ?array
@@ -176,15 +250,29 @@ class Database
 
     public function run(string $sql, array $args = []): int
     {
-        $query = $this->pdo->prepare($sql);
+        $returning = $this->isPostgres() && preg_match('/^\s*INSERT\s+INTO\s+([a-z_]+)\b/i', $sql, $match) && in_array(strtolower($match[1]), self::IDENTITY_TABLES, true);
+        if ($returning) $sql = rtrim($sql, "; \t\r\n").' RETURNING id';
+        $query = $this->prepare($sql);
         $query->execute($args);
-        return (int) $this->pdo->lastInsertId();
+        return $returning ? (int) $query->fetchColumn() : ($this->isPostgres() ? 0 : (int) $this->pdo->lastInsertId());
     }
 
     public function begin(): void
     {
-        $this->pdo->exec('BEGIN IMMEDIATE');
+        if ($this->writing) throw new \LogicException('Transaksi database sudah aktif.');
+        $this->pdo->exec($this->connection['driver'] === 'sqlite' ? 'BEGIN IMMEDIATE' : 'BEGIN');
         $this->writing = true;
+        if ($this->isMySql()) {
+            // InnoDB releases this application-wide write lock at COMMIT/ROLLBACK.
+            try { if (!$this->one('SELECT id FROM access_revision WHERE id=1 FOR UPDATE')) throw new \RuntimeException('Pengunci transaksi database tidak tersedia.'); }
+            catch (\Throwable $error) { $this->finish(false); throw $error; }
+        }
+        if ($this->isPostgres()) {
+            // Preserve the serialized validation/write semantics used by SQLite.
+            // This transaction lock also protects capacity checks and optimistic revisions.
+            try { $this->pdo->exec('SELECT pg_advisory_xact_lock(1347572559, 1)'); }
+            catch (\Throwable $error) { $this->finish(false); throw $error; }
+        }
     }
 
     public function finish(bool $commit): void

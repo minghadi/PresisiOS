@@ -8,6 +8,8 @@ import Customers, { CustomerPicker } from "./customers";
 import UserForm from "./user-form";
 import AccessSettings from "./access-settings";
 import Catalog from "./catalog";
+import Inventory from "./inventory";
+import BookingTimes, { formatClockInput } from "./booking-times";
 import TherapistQueue from "./therapist-queue";
 import TherapistServices from "./therapist-services";
 import { GiftVoucherForm, GiftVoucherReceipt } from "./gift-voucher";
@@ -36,6 +38,7 @@ const menu = [
   ["hrd", "StaffComm", "users"],
   ["settings", "Settings", "settings"],
   ["catalog", "Produk / Jasa", "list"],
+  ["inventory", "Inventory", "box"],
   ["studio", "Content Studio", "users"],
   ["knowledge", "Pengetahuan AI", "shield"],
   ["integrations", "Integrasi API", "settings"],
@@ -444,26 +447,30 @@ export default function Dashboard() {
   const person = (id) => data?.people?.find((p) => p.id === id)?.name || "—";
   const currentCash = data?.cash?.find((c) => !c.closed_at);
 
-  function bookingAction(booking, action) {
+  function bookingAction(booking, action, selectedTime) {
     const path = `bookings/${booking.id}/${action}`;
+    const timingFields = can("reservation_times", 2) ? [field("Jam (HH:MM · WIB)", "time", "text", selectedTime || data.clock.slice(11,16), {
+      pattern: "([01][0-9]|2[0-3]):[0-5][0-9]", maxLength: 5, placeholder: "HH:MM", inputMode: "numeric",
+      onChange: (event) => { event.target.value = formatClockInput(event.target.value); },
+    })] : [];
     if (action === "arrive")
-      confirm(
+      form(
         "Catat kedatangan",
-        path,
-        {},
-        "Waktu kedatangan tamu dicatat otomatis menggunakan jam server (WIB).",
+        timingFields,
+        (p) => mutate(path,p),
+        "Catat jam kedatangan tamu dalam format 24 jam, zona waktu WIB.",
       );
     if (action === "start")
-      confirm(
+      form(
         "Mulai terapi",
-        path,
-        {},
+        timingFields,
+        (p) => mutate(path,p),
         "Kasir memastikan pelanggan siap. Terapis dipilih sesuai giliran, kompetensi, dan kehadiran.",
       );
     if (action === "finish")
       form(
         "Selesaikan terapi",
-        own
+        [...timingFields, ...(own
           ? [
               field(
                 "Alasan pengecualian durasi, jika perlu",
@@ -473,9 +480,9 @@ export default function Dashboard() {
                 { required: false, maxLength: 160 },
               ),
             ]
-          : [],
+          : [])],
         (p) => mutate(path, p),
-        "Waktu selesai dicatat otomatis menggunakan jam server (WIB).",
+        "Catat jam selesai terapi dalam format 24 jam, zona waktu WIB.",
       );
     if (action === "cancel")
       form(
@@ -552,51 +559,12 @@ export default function Dashboard() {
             {rupiah(b.price - b.discount)}
           </strong>
           <Badge>{b.paid != null ? "lunas" : "Belum dibayar"}</Badge>
-          <dl className="booking-timestamps">
-            {[
-              ["Datang", b.customer_arrived_at],
-              ["Mulai", b.actual_start],
-              ["Selesai", b.actual_end],
-            ].map(([label, value]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{timestamp(value)}</dd>
-              </div>
-            ))}
-          </dl>
+          <BookingTimes booking={b} clock={data.clock} api={api}
+            editable={can("reservations",2) && can("reservation_times",2)} canAct={can("reservations",2)}
+            action={(action,clock) => bookingAction(b,action,clock)}
+            saved={() => { setModal(null); setRefresh((value) => value+1); setNotice("Perubahan jam tersimpan dalam riwayat aktivitas."); }} />
           <div className="actions">
-            <button
-              disabled={
-                !can("reservations", 2) ||
-                b.status !== "menunggu" ||
-                Boolean(b.customer_arrived_at)
-              }
-              onClick={() => bookingAction(b, "arrive")}
-            >
-              Datang
-            </button>
-            <button
-              disabled={
-                !can("reservations", 2) ||
-                b.status !== "menunggu" ||
-                !b.customer_arrived_at
-              }
-              onClick={() => bookingAction(b, "start")}
-            >
-              Mulai
-            </button>
-            <button
-              disabled={!can("reservations", 2) || b.status !== "berlangsung"}
-              onClick={() => bookingAction(b, "finish")}
-            >
-              Selesai
-            </button>
-            <button
-              disabled={!can("reservations", 2) || b.status !== "menunggu"}
-              onClick={() => bookingAction(b, "cancel")}
-            >
-              Batalkan
-            </button>
+            <button disabled={!can("reservations",2) || b.status !== "menunggu"} onClick={() => bookingAction(b,"cancel")}>Batalkan</button>
             <button onClick={() => receipt(b)}>Struk</button>
           </div>
           <div className="actions">
@@ -1681,6 +1649,9 @@ export default function Dashboard() {
             )}
           </Panel>
         );
+      case "inventory":
+        return <Inventory key={branch} api={api} branch={branch} today={data.clock.slice(0,10)} user={data.user}
+          editable={can("inventory",2)} open={setModal} close={() => setModal(null)} />;
       case "catalog":
         return (
           <Catalog
@@ -1741,7 +1712,7 @@ export default function Dashboard() {
               terenkripsi. Simpan secara privat.
             </p>
             <a className="download-link" href="/api/backup" download>
-              Unduh backup SQLite
+              Unduh backup database
             </a>
           </Panel>
         );

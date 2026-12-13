@@ -3173,3 +3173,22 @@ dialog textarea {
     flex-basis: 100%;
   }
 }
+
+/* Inventory and editable reservation clocks */
+.inventory-filters{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end}
+.inventory-filters label{min-width:170px;flex:1}
+.inventory-unit{display:block;color:var(--muted);margin-top:4px}
+.inventory-stock-table{table-layout:fixed;white-space:normal}
+.inventory-stock-table th,.inventory-stock-table td{padding:12px 8px;overflow-wrap:anywhere}
+.inventory-stock-table th:nth-child(1){width:26%}.inventory-stock-table th:nth-child(2){width:9%}.inventory-stock-table th:nth-child(3){width:14%}.inventory-stock-table th:nth-child(4),.inventory-stock-table th:nth-child(5){width:12%}.inventory-stock-table th:nth-child(6){width:27%}
+.inventory-actions{display:flex;align-items:center;gap:4px;flex-wrap:nowrap}
+.inventory-actions button{width:auto;flex:0 0 auto;font-size:11px;min-height:32px;padding:7px 8px}
+.inventory-history-table{white-space:normal}.inventory-history-table td:last-child{max-width:240px;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:767px){.inventory-stock-table{min-width:620px}.inventory-history-table{min-width:640px}}
+.booking-time-editor{border-top:1px solid var(--border);border-bottom:1px solid var(--border);padding:18px 0;display:grid;gap:14px}
+.booking-time-editor h3{margin:0}.booking-time-editor h3 small{font-weight:400;font-size:12px;color:var(--muted)}
+.booking-time-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.booking-time-field{display:grid;gap:8px;align-content:start}
+.booking-time-field input{font-variant-numeric:tabular-nums;font-size:20px;letter-spacing:.04em;text-align:center}
+.booking-time-field small{font-size:11px;color:var(--muted)}
+@media(max-width:480px){.booking-time-grid{gap:8px}.booking-time-field label{font-size:11px}.booking-time-field input{padding:10px 5px;font-size:18px}.booking-time-field button{padding:10px 5px}.inventory-filters label{min-width:130px}}

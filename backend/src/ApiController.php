@@ -35,7 +35,9 @@ class ApiController
             if (!in_array($path, ['bootstrap', 'setup', 'login'], true)) {
                 Database::check($user !== null, 'Silakan masuk kembali.', 401);
             }
-            if ($path === 'catalog') {
+            if ($path === 'inventory' || str_starts_with($path,'inventory/')) {
+                $result = (new InventoryService($this->db,$this->operations))->dispatch($request,$path,$payload);
+            } elseif ($path === 'catalog') {
                 $result = $this->catalog->dispatch($request, $payload);
             } elseif ($path === 'customers' || str_starts_with($path, 'customers/')) {
                 $result = $this->customers->dispatch($request, $path, $payload);
@@ -51,7 +53,7 @@ class ApiController
         } catch (\Throwable $e) {
             $this->db->finish(false);
             $code = $e instanceof HttpExceptionInterface ? $e->getStatusCode() : 500;
-            if ($e instanceof \PDOException && $e->getCode() === '23000') {
+            if ($e instanceof \PDOException && (str_starts_with((string)$e->getCode(), '23') || in_array((string)$e->getCode(), ['40001','40P01','55P03'], true) || ($this->db->isMySql() && in_array($e->errorInfo[1] ?? 0, [1205,1213], true)))) {
                 $code = 409;
             }
             $message = match ($code) {

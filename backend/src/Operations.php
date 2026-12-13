@@ -104,7 +104,7 @@ class Operations
             case 'login':
                 $email = substr(strtolower(trim((string) ($p['email'] ?? ''))), 0, 160);
                 $key = $request->getClientIp().':'.$email;
-                $attempt = $this->db->one('SELECT * FROM login_attempts WHERE key=?', [$key]);
+                $attempt = $this->db->one('SELECT * FROM login_attempts WHERE "key"=?', [$key]);
                 Database::check(!$attempt || $attempt['count'] < 8 || time() - $attempt['since'] > 300, 'Terlalu banyak percobaan. Coba lagi dalam lima menit.', 429);
                 $u = $this->db->one('SELECT * FROM users WHERE email=?', [$email]);
                 $password = (string) ($p['password'] ?? '');
@@ -112,11 +112,11 @@ class Operations
                 $valid = str_starts_with($hash, 'sha256$') ? password_verify(hash('sha256', $password), substr($hash, 7)) : self::passwordMatches($hash, $password);
                 if (!$u || !$u['active'] || !$valid || strlen($password) > 128) {
                     $count = $attempt && time() - $attempt['since'] <= 300 ? $attempt['count'] + 1 : 1;
-                    $this->db->run('INSERT OR REPLACE INTO login_attempts VALUES(?,?,?)', [$key, $count, $count > 1 ? $attempt['since'] : time()]);
+                    $this->db->run('INSERT INTO login_attempts("key",count,since) VALUES(?,?,?) ON CONFLICT("key") DO UPDATE SET count=excluded.count,since=excluded.since', [$key, $count, $count > 1 ? $attempt['since'] : time()]);
                     $this->db->finish(true);
                     throw new HttpException(401, 'Email atau password salah.');
                 }
-                $this->db->run('DELETE FROM login_attempts WHERE key=?', [$key]);
+                $this->db->run('DELETE FROM login_attempts WHERE "key"=?', [$key]);
                 $session->migrate(true);
                 $session->replace(['uid' => $u['id'], 'version' => $u['version'], 'csrf' => bin2hex(random_bytes(32))]);
                 break;
@@ -130,6 +130,7 @@ class Operations
             case 'cash': $this->cash($p); break;
             case 'access': return $this->access->save($p, $this);
             default:
+                if (preg_match('#^bookings/(\d+)/times$#',$path,$m)) return $this->saveBookingTimes((int)$m[1],$p);
                 if (preg_match('#^bookings/(\d+)/(arrive|start|finish|cancel|pay|discount)$#', $path, $m)) { $this->bookingAction((int) $m[1], $m[2], $p); }
                 elseif (preg_match('#^discounts/(\d+)$#', $path, $m)) { $this->decide((int) $m[1], $p); }
                 elseif (str_starts_with($path, 'rooms/')) { throw new HttpException(410, 'Fitur alokasi bilik telah dihapus.'); }
@@ -274,7 +275,7 @@ class Operations
     {
         $this->db->run('DELETE FROM therapist_queue_order WHERE branch_id=? AND day=?',[$bid,$day]);
         foreach ($ids as $position => $id) $this->db->run('INSERT INTO therapist_queue_order VALUES(?,?,?,?)',[$bid,$day,$id,$position]);
-        $this->db->run('INSERT INTO therapist_queue(branch_id,day,revision) VALUES(?,?,1) ON CONFLICT(branch_id,day) DO UPDATE SET revision=revision+1',[$bid,$day]);
+        $this->db->run('INSERT INTO therapist_queue(branch_id,day,revision) VALUES(?,?,1) ON CONFLICT(branch_id,day) DO UPDATE SET revision=therapist_queue.revision+1',[$bid,$day]);
     }
 
     private function reorderQueue(array $p): array
@@ -328,7 +329,7 @@ class Operations
 
     private function validateCapacity(int $bid): void
     {
-        $jobs = $this->db->rows("SELECT * FROM bookings WHERE branch_id=? AND status IN ('menunggu','berlangsung') AND (substr(planned,1,10)>=? OR status='berlangsung') GROUP BY substr(planned,1,10)",[$bid,Database::now()->format('Y-m-d')]);
+        $jobs = $this->db->rows("SELECT * FROM bookings WHERE branch_id=? AND status IN ('menunggu','berlangsung') AND (substr(planned,1,10)>=? OR status='berlangsung') ORDER BY planned,id",[$bid,Database::now()->format('Y-m-d')]);
         foreach ($jobs as $job) Database::check($this->capacity($job,$job['id']),'Perubahan kompetensi akan membuat reservasi aktif kehilangan terapis yang sesuai.',409);
     }
 
@@ -507,14 +508,71 @@ class Operations
         return $this->db->one('SELECT * FROM gift_vouchers WHERE id=?',[$id]);
     }
 
+    private function bookingMoment(array $booking, mixed $clock, ?string $existing = null): \DateTimeImmutable
+    {
+        Database::check(is_string($clock) && preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D',$clock),'Jam harus memakai format 24 jam HH:MM.');
+        $now = Database::now();
+        $day = substr($existing ?? $booking['planned'],0,10);
+        $moment = $existing && substr($existing,11,5) === $clock ? self::date($existing) : self::date($day.'T'.$clock);
+        if (!$existing && $day === $now->format('Y-m-d') && $clock === $now->format('H:i')) $moment = $now;
+        Database::check($moment <= $now,'Jam pelayanan tidak boleh di masa depan.');
+        return $moment;
+    }
+
+    private function saveBookingTimes(int $id, array $p): array
+    {
+        $this->allow('reservations');
+        $this->allow('reservation_times');
+        $before = $this->booking($id);
+        $fields = ['customer_arrived_at'=>'arrival_time','actual_start'=>'start_time','actual_end'=>'finish_time'];
+        $original = $p['original_times'] ?? null;
+        Database::check(is_array($original) && count($original) === 3,'Muat ulang detail transaksi sebelum mengubah jam.');
+        $after = []; $beforeTimes = [];
+        foreach ($fields as $column=>$input) {
+            $beforeTimes[$column] = $before[$column];
+            Database::check(array_key_exists($column,$original) && $original[$column] === $before[$column],'Jam transaksi sudah berubah. Muat ulang detail sebelum menyimpan.',409);
+            $after[$column] = $before[$column] === null ? null : $this->bookingMoment($before,$p[$input] ?? substr($before[$column],11,5),$before[$column])->format('Y-m-d\TH:i:s');
+        }
+        Database::check((bool)array_filter($after),'Catat Datang, Mulai, atau Selesai terlebih dahulu.');
+        Database::check(!$after['actual_start'] || ($after['customer_arrived_at'] && $after['customer_arrived_at'] <= $after['actual_start']),'Jam mulai tidak boleh sebelum jam datang.',409);
+        Database::check(!$after['actual_end'] || ($after['actual_start'] && $after['actual_start'] <= $after['actual_end']),'Jam selesai tidak boleh sebelum jam mulai.',409);
+        $end = $before['block_end'];
+        if ($after['actual_start'] && $after['actual_start'] !== $before['actual_start']) {
+            $start = self::date($after['actual_start']);
+            $end = $start->modify('+'.$before['duration'].' minutes')->format('Y-m-d\TH:i:s');
+            Database::check($start->format('H') >= 11 && substr($end,0,10) === substr($after['actual_start'],0,10) && substr($end,11,2) < '20','Treatment harus berada dalam jam operasional.');
+            if ($before['status'] === 'berlangsung') {
+                $candidate = array_replace($before,['planned'=>$after['actual_start'],'block_end'=>$end,'room_end'=>$end]);
+                Database::check($this->capacity($candidate,$id),'Perubahan jam bentrok dengan alokasi terapis.',409);
+            }
+        }
+        if ($before['therapist_id'] && $after['actual_start'] && ($after['actual_start'] !== $before['actual_start'] || $after['actual_end'] !== $before['actual_end'])) {
+            $until = $after['actual_end'] ?? $end;
+            foreach ($this->db->rows("SELECT planned,actual_start,actual_end,block_end FROM bookings WHERE therapist_id=? AND id<>? AND status IN ('menunggu','berlangsung','selesai')",[$before['therapist_id'],$id]) as $other) {
+                $otherStart = $other['actual_start'] ?? $other['planned'];
+                $otherEnd = $other['actual_end'] ?? $other['block_end'];
+                Database::check(!($after['actual_start'] < $otherEnd && $otherStart < $until),'Perubahan jam bertumpang tindih dengan treatment terapis lainnya.',409);
+            }
+        }
+        if ($after !== $beforeTimes) {
+            $this->db->run('UPDATE bookings SET customer_arrived_at=?,actual_start=?,actual_end=?,block_end=?,room_end=? WHERE id=?',[$after['customer_arrived_at'],$after['actual_start'],$after['actual_end'],$end,$end,$id]);
+            $this->audit('Jam reservasi diubah',['booking_id'=>$id,'sebelum'=>$beforeTimes,'sesudah'=>$after],$before['branch_id']);
+        }
+        return ['booking'=>$this->booking($id)];
+    }
+
     private function bookingAction(int $id, string $action, array $p): void
     {
         $this->allow($action === 'pay' || $action === 'discount' ? 'pos' : 'reservations'); $b = $this->booking($id); $now = Database::now();
+        if (in_array($action,['arrive','start','finish'],true) && array_key_exists('time',$p)) {
+            $this->allow('reservation_times');
+            $now = $this->bookingMoment($b,$p['time']);
+        }
+        $stamp = $now->format('Y-m-d\TH:i:s');
         if ($action === 'arrive') {
             if ($b['customer_arrived_at']) return;
             Database::check($b['status'] === 'menunggu','Kedatangan hanya dapat dicatat sebelum terapi dimulai.',409);
             Database::check(substr($b['planned'],0,10) === $now->format('Y-m-d'),'Catat kedatangan pada tanggal reservasi.');
-            $stamp = Database::stamp();
             $this->db->run('UPDATE bookings SET customer_arrived_at=? WHERE id=?',[$stamp,$id]);
             $p = ['customer_arrived_at'=>$stamp];
         } elseif ($action === 'start') {
@@ -525,7 +583,7 @@ class Operations
             Database::check($b['kind'] !== 'reservasi' || $now <= self::date($b['planned'])->modify('+15 minutes'),'Toleransi 15 menit terlewati. Tinjau dengan owner.',409);
             $end = $now->modify('+'.$b['duration'].' minutes');
             Database::check($now->format('H') >= 11 && $end->format('H') < 20 && $end->format('Y-m-d') === $now->format('Y-m-d'),'Treatment harus selesai sebelum pukul 20.00.');
-            $candidate = array_replace($b,['planned' => Database::stamp(),'block_end' => $end->format('Y-m-d\TH:i:s'),'room_end' => $end->format('Y-m-d\TH:i:s')]);
+            $candidate = array_replace($b,['planned' => $stamp,'block_end' => $end->format('Y-m-d\TH:i:s'),'room_end' => $end->format('Y-m-d\TH:i:s')]);
             $selected = null;
             foreach ($this->queue($b['branch_id'],$now->format('Y-m-d')) as $u) {
                 if (($b['therapist_id'] && $b['therapist_id'] !== $u['id']) || !$u['arrived'] || !$u['available'] || $u['busy'] || !$this->qualified($u,$candidate)) { continue; }
@@ -533,8 +591,8 @@ class Operations
                 if ($this->capacity($candidate,$id)) { $selected = $u['id']; break; }
             }
             Database::check($selected !== null,'Belum ada terapis hadir yang tersedia dan sesuai.',409);
-            $this->db->run("UPDATE bookings SET status='berlangsung',therapist_id=?,actual_start=?,block_end=?,room_end=? WHERE id=?",[$selected,Database::stamp(),$candidate['block_end'],$candidate['room_end'],$id]);
-            $this->db->run('UPDATE attendance SET last_turn=? WHERE user_id=? AND day=?',[Database::stamp(),$selected,$now->format('Y-m-d')]);
+            $this->db->run("UPDATE bookings SET status='berlangsung',therapist_id=?,actual_start=?,block_end=?,room_end=? WHERE id=?",[$selected,$stamp,$candidate['block_end'],$candidate['room_end'],$id]);
+            $this->db->run('UPDATE attendance SET last_turn=? WHERE user_id=? AND day=?',[$stamp,$selected,$now->format('Y-m-d')]);
             $bid = $b['branch_id']; $day = $now->format('Y-m-d');
             if ($this->db->one('SELECT user_id FROM therapist_queue_order WHERE branch_id=? AND day=? LIMIT 1',[$bid,$day])) {
                 $order = array_values(array_filter(array_column($this->queue($bid,$day),'id'),fn($uid) => $uid !== $selected));
@@ -546,7 +604,7 @@ class Operations
             Database::check($now >= self::date($b['actual_start']),'Waktu selesai tidak boleh sebelum waktu mulai.',409);
             $elapsed = ($now->getTimestamp()-self::date($b['actual_start'])->getTimestamp())/60;
             Database::check($elapsed >= $b['duration'] || ($this->user['role'] === 'owner' && !empty($p['reason'])),'Durasi belum terpenuhi. Owner dapat mencatat pengecualian dengan alasan.',409);
-            $this->db->run("UPDATE bookings SET status='selesai',actual_end=? WHERE id=?",[Database::stamp(),$id]);
+            $this->db->run("UPDATE bookings SET status='selesai',actual_end=? WHERE id=?",[$stamp,$id]);
         } elseif ($action === 'cancel') {
             Database::check($b['status'] === 'menunggu','Hanya treatment belum dimulai yang dapat dibatalkan.',409);
             $this->db->run("UPDATE bookings SET status='dibatalkan',cancellation_reason=? WHERE id=?",[Database::text($p['reason'] ?? null),$id]);
@@ -622,10 +680,14 @@ class Operations
     {
         $this->allow('backup', 1);
         // A full database contains every branch and credential hash; only Owner can download it.
-        $this->roles('owner'); $path = dirname(__DIR__).'/var/backup-'.bin2hex(random_bytes(8)).'.sqlite3';
+        $this->roles('owner');
+        $extension = $this->db->connection['driver'] === 'sqlite' ? 'sqlite3' : 'sql';
+        $path = dirname(__DIR__).'/var/backup-'.bin2hex(random_bytes(8)).'.'.$extension;
         try {
-            $this->db->pdo->exec('VACUUM INTO '.$this->db->pdo->quote($path));
-            return new Response(file_get_contents($path),200,['Content-Type' => 'application/octet-stream','Content-Disposition' => 'attachment; filename="kamalaya-backup.sqlite3"']);
+            if ($this->db->isMySql()) MySqlTransfer::backup($this->db, $path);
+            elseif ($this->db->isPostgres()) PostgresTransfer::backup($this->db, $path);
+            else $this->db->pdo->exec('VACUUM INTO '.$this->db->pdo->quote($path));
+            return new Response(file_get_contents($path),200,['Content-Type' => 'application/octet-stream','Content-Disposition' => 'attachment; filename="kamalaya-backup.'.$extension.'"']);
         } finally { if (is_file($path)) { unlink($path); } }
     }
 }

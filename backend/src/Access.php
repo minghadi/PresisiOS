@@ -24,6 +24,8 @@ class Access
         'hrd_commissions' => ['StaffComm · pengaturan komisi terapis', ['manager' => 2]],
         'hrd_violations' => ['StaffComm · pelanggaran & denda', ['manager' => 2]],
         'catalog' => ['Produk / Jasa', []],
+        'inventory' => ['Inventory · supplies cabang', ['manager'=>2,'kasir'=>2]],
+        'reservation_times' => ['Edit jam transaksi reservasi', ['kasir'=>2]],
         'users' => ['Settings · pengguna', []],
         'branches' => ['Settings · cabang', []],
         'audit' => ['Settings · riwayat aktivitas', ['kasir' => 1]],

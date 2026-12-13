@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+
+export async function verifyInventoryAndTimes({ owner, client, cashier, therapist, sql }) {
+  const kasir = client();
+  await kasir('login', { email: 'kasir@example.test', password: 'Test-password-123' });
+  const ob = client(); await ob('login', { email: 'ob@example.test', password: 'Test-password-123' });
+  await ob('inventory?branch=1', undefined, 403);
+  const supply = (await kasir('inventory/items', { branch_id: 1, name: 'Minyak inventory test', unit: 'liter' })).item;
+  const other = (await owner('inventory/items', { branch_id: 2, name: 'Minyak inventory test', unit: 'liter' })).item;
+  await kasir('inventory?branch=2', undefined, 403);
+  await kasir('inventory/items', { branch_id: 2, name: 'No access', unit: 'pcs' }, 403);
+  await kasir('inventory/items', { branch_id: 1, name: supply.name, unit: 'liter' }, 409);
+  const move = { branch_id: 1, item_id: supply.id, direction: 'in', quantity: '2.500', day: '2026-11-24', pic_id: cashier.id, note: 'Awal' };
+  const first = (await kasir('inventory/movements', { ...move, request_key: 'inventory-in' })).movement;
+  assert.equal(first.quantity_milli, 2500); assert.equal(first.pic_name, 'Kasir');
+  assert.equal((await kasir('inventory/movements', { ...move, quantity: 2.5, request_key: 'inventory-in' })).movement.id, first.id);
+  await kasir('inventory/movements', { ...move, quantity: '3', request_key: 'inventory-in' }, 409);
+  await kasir('inventory/movements', { ...move, direction: 'out', quantity: '0.250', day: '2026-11-25', request_key: 'inventory-out' });
+  await kasir('inventory/movements', { ...move, direction: 'out', quantity: '3', request_key: 'inventory-negative' }, 409);
+  await kasir('inventory/movements', { ...move, pic_id: therapist.id, request_key: 'inventory-not-cashier' }, 400);
+  await kasir('inventory/movements', { ...move, pic_id: 1, request_key: 'inventory-owner-pic' }, 400);
+  await kasir('inventory/movements', { ...move, item_id: other.id, request_key: 'inventory-wrong-item' }, 404);
+  await owner('inventory/movements', { ...move, branch_id: 2, item_id: other.id, request_key: 'inventory-wrong-pic' }, 400);
+  for (const quantity of ['0', '-1', '1.0001', 'abc', '1000001']) await kasir('inventory/movements', { ...move, quantity, request_key: `inventory-bad-${quantity}` }, 400);
+  for (const day of ['2026-02-30', '2026-11-27', 'not-a-date']) await kasir('inventory/movements', { ...move, day, request_key: 'inventory-date-'+day }, 400);
+  let inventory = await kasir('inventory?branch=1&from=2026-11-25&to=2026-11-26');
+  assert.equal(inventory.items.find(i => i.id === supply.id).balance_milli, 2250);
+  assert.equal(inventory.items.find(i => i.id === supply.id).in_milli, 0);
+  assert.equal(inventory.items.find(i => i.id === supply.id).out_milli, 250);
+  assert.equal(inventory.movements.length, 1); assert.ok(inventory.cashiers.every(i => i.id === cashier.id));
+  await kasir('inventory?branch=1&from=2026-11-26&to=2026-11-01', undefined, 400);
+  await kasir('inventory/items', { branch_id: 1, id: supply.id, version: supply.version, name: supply.name, unit: 'botol' }, 409);
+  await kasir('inventory/items', { branch_id: 1, id: supply.id, version: supply.version, name: 'Minyak diganti nama', unit: 'liter' });
+  await kasir('inventory/items', { branch_id: 1, id: supply.id, version: supply.version, name: 'Stale', unit: 'liter' }, 409);
+  inventory = await kasir('inventory?branch=1');
+  assert.equal(inventory.movements.find(i => i.id === first.id).item_name, supply.name);
+  const back = (await kasir('inventory/items', { branch_id: 1, name: 'Backdate test', unit: 'pcs' })).item;
+  for (const [request_key,day,direction,quantity] of [['back-in1','2026-11-20','in','10'],['back-out','2026-11-22','out','10'],['back-in2','2026-11-23','in','10']]) await kasir('inventory/movements', { ...move, item_id: back.id, request_key, day, direction, quantity });
+  await kasir('inventory/movements', { ...move, item_id: back.id, request_key: 'back-negative-future', day: '2026-11-21', direction: 'out', quantity: '1' }, 409);
+  let matrix = await owner('access');
+  const defaults = structuredClone(matrix.values);
+  matrix.values.kasir.inventory = 1;
+  matrix = await owner('access', { revision: matrix.revision, values: matrix.values });
+  await kasir('inventory?branch=1');
+  await kasir('inventory/movements', { ...move, request_key: 'inventory-readonly' }, 403);
+  await owner('access', { revision: matrix.revision, values: defaults });
+
+  sql(`INSERT INTO attendance(user_id,day,arrived,available) VALUES(${therapist.id},'2026-11-25','2026-11-25T10:30:00',1);
+    INSERT INTO bookings(request_key,branch_id,customer,service_id,service_name,duration,price,therapist_id,planned,block_end,room_end,kind,status,created_by,created_at)
+    VALUES('timing-fixture',1,'Timing test',2,'Refleksi',60,130000,${therapist.id},'2026-11-25T11:00:00','2026-11-25T12:00:00','2026-11-25T12:00:00','walk-in','menunggu',1,'2026-11-25T10:30:00'),
+    ('timing-future',1,'Timing future',2,'Refleksi',60,130000,NULL,'2026-11-26T11:00:00','2026-11-26T12:00:00','2026-11-26T12:00:00','walk-in','menunggu',1,'2026-11-26T10:30:00'),
+    ('timing-other-branch',2,'Timing other',2,'Refleksi',60,130000,NULL,'2026-11-25T11:00:00','2026-11-25T12:00:00','2026-11-25T12:00:00','walk-in','menunggu',1,'2026-11-25T10:30:00')`);
+  const state = await owner('state?branch=1&day=2026-11-25');
+  const fixture = state.bookings.find(i => i.request_key === 'timing-fixture');
+  const future = state.bookings.find(i => i.request_key === 'timing-future');
+  const cross = (await owner('state?branch=2&day=2026-11-25')).bookings.find(i => i.request_key === 'timing-other-branch');
+  const original = (item) => ({ customer_arrived_at: item.customer_arrived_at, actual_start: item.actual_start, actual_end: item.actual_end });
+  await kasir(`bookings/${fixture.id}/times`, { original_times: original(fixture), arrival_time: '10:40', start_time: '11:00', finish_time: '12:00' }, 400);
+  await kasir(`bookings/${future.id}/arrive`, { time: '12:00' }, 400);
+  await kasir(`bookings/${cross.id}/times`, { original_times: original(cross) }, 403);
+  await ob(`bookings/${fixture.id}/times`, {}, 403);
+  await kasir(`bookings/${fixture.id}/arrive`, { time: '10:45' });
+  let current = (await owner('state?branch=1&day=2026-11-25')).bookings.find(i => i.id === fixture.id);
+  assert.equal(current.customer_arrived_at, '2026-11-25T10:45:00');
+  current = (await kasir(`bookings/${fixture.id}/times`, { original_times: original(current), arrival_time: '10:44', start_time: '11:00', finish_time: '12:00' })).booking;
+  assert.equal(current.actual_start, null); assert.equal(current.actual_end, null);
+  await kasir(`bookings/${fixture.id}/start`, { time: '10:40' }, 409);
+  await kasir(`bookings/${fixture.id}/start`, { time: '11:05' });
+  await kasir(`bookings/${fixture.id}/finish`, { time: '11:30' }, 409);
+  await kasir(`bookings/${fixture.id}/finish`, { time: '12:05' });
+  current = (await owner('state?branch=1&day=2026-11-25')).bookings.find(i => i.id === fixture.id);
+  assert.equal(current.actual_start, '2026-11-25T11:05:00'); assert.equal(current.actual_end, '2026-11-25T12:05:00');
+  const previous = original(current);
+  current = (await kasir(`bookings/${fixture.id}/times`, { original_times: previous, arrival_time: '10:40', start_time: '11:00', finish_time: '12:00' })).booking;
+  assert.equal(current.actual_start, '2026-11-25T11:00:00'); assert.equal(current.actual_end, '2026-11-25T12:00:00');
+  await kasir(`bookings/${fixture.id}/times`, { original_times: previous, arrival_time: '10:40' }, 409);
+  for (const value of ['24:00','9:00','10:60','11.00']) await kasir(`bookings/${fixture.id}/times`, { original_times: original(current), arrival_time: value }, 400);
+  await kasir(`bookings/${fixture.id}/times`, { original_times: original(current), arrival_time: '12:30' }, 409);
+  matrix = await owner('access');
+  const timeDefaults = structuredClone(matrix.values);
+  matrix.values.kasir.reservation_times = 0;
+  matrix = await owner('access', { revision: matrix.revision, values: matrix.values });
+  await kasir(`bookings/${fixture.id}/times`, { original_times: original(current), arrival_time: '10:40' }, 403);
+  await owner('access', { revision: matrix.revision, values: timeDefaults });
+  assert.ok((await owner('state')).audit.some(i => i.action === 'Jam reservasi diubah'));
+  sql(`DELETE FROM bookings WHERE request_key IN ('timing-fixture','timing-future','timing-other-branch'); DELETE FROM attendance WHERE user_id=${therapist.id} AND day='2026-11-25'`);
+}

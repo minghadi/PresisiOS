@@ -48,7 +48,7 @@ class CustomerService
 
     private function note(int $customer, ?int $booking): array
     {
-        return $this->db->one('SELECT revision,after_text AS body,actor_name,created_at FROM customer_note_changes WHERE customer_id=? AND booking_id IS ? ORDER BY revision DESC LIMIT 1', [$customer, $booking]) ?? ['revision' => 0, 'body' => '', 'actor_name' => null, 'created_at' => null];
+        return $this->db->one('SELECT revision,after_text AS body,actor_name,created_at FROM customer_note_changes WHERE customer_id=? AND booking_id IS NOT DISTINCT FROM ? ORDER BY revision DESC LIMIT 1', [$customer, $booking]) ?? ['revision' => 0, 'body' => '', 'actor_name' => null, 'created_at' => null];
     }
 
     public function dispatch(Request $request, string $path, array $p): array
@@ -96,7 +96,7 @@ class CustomerService
             Database::check((bool) $this->db->one('SELECT id FROM bookings WHERE id=? AND customer_id=? AND branch_id=?', [$booking, $id, $customer['branch_id']]), 'Kunjungan tidak ditemukan.', 404);
         }
         if ($request->isMethod('GET')) {
-            return ['items' => $this->db->rows('SELECT id,revision,before_text,after_text,user_id,actor_name,created_at FROM customer_note_changes WHERE customer_id=? AND booking_id IS ? ORDER BY revision DESC', [$id, $booking])];
+            return ['items' => $this->db->rows('SELECT id,revision,before_text,after_text,user_id,actor_name,created_at FROM customer_note_changes WHERE customer_id=? AND booking_id IS NOT DISTINCT FROM ? ORDER BY revision DESC', [$id, $booking])];
         }
         $body = $p['body'] ?? null;
         Database::check(is_string($body) && mb_strlen($body) <= 4000, 'Catatan maksimal 4.000 karakter.');

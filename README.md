@@ -2,7 +2,20 @@
 
 Kamalaya Operations — Symfony + React / Next.js.
 
-Backend memakai Symfony 7.4 LTS dan PHP 8.2+, frontend memakai React 19 dan Next.js 16 App Router. Data operasional disimpan di SQLite melalui PDO. PHP memerlukan extension `pdo_sqlite`, `mbstring`, `openssl`, dan `curl`. Frontend memerlukan Node.js 20.9+ dan npm. Composer memasang dependency backend.
+## Price list jasa Kamalaya
+
+Daftar harga sumber tersedia di [`docs/Kamalaya_Price_List.md`](docs/Kamalaya_Price_List.md): 27 treatment dengan 51 pilihan durasi/harga. Durasi Ratus dikonfirmasi pengguna menjadi 30 menit, dengan harga Rp90.000. Tanda — pada tabel tidak dibuat menjadi pilihan jasa. Sumber asli dipertahankan; durasi Ratus diberikan secara eksplisit melalui parameter import.
+
+Untuk memeriksa atau memasukkan price list ke database MySQL yang telah dikonfigurasi, jalankan dari direktori aplikasi:
+
+```powershell
+php backend/bin/import-price-list.php --source=docs/Kamalaya_Price_List.md --ratus-duration=30
+php backend/bin/import-price-list.php --source=docs/Kamalaya_Price_List.md --ratus-duration=30 --apply
+```
+
+Perintah tanpa `--apply` hanya menampilkan pratinjau. Import membuat backup SQL terlebih dahulu dan mengganti seluruh katalog jasa aktif dalam satu transaksi. Jasa sebelumnya diarsipkan agar reservasi dan harga transaksi lama tetap utuh. Produk dan Inventory tidak diganti. Assignment layanan yang setara disalin; treatment baru lainnya diatur melalui Jadwal & tim. Pengujian parser, rollback, referensi transaksi, dan assignment: `php backend/tests/price-list-import.php docs/Kamalaya_Price_List.md`.
+
+Backend memakai Symfony 7.4 LTS dan PHP 8.2+, frontend memakai React 19 dan Next.js 16 App Router. Data operasional memakai MySQL/MariaDB melalui PDO dengan konfigurasi server lokal. SQLite tetap didukung sebagai sumber migrasi dan PostgreSQL tetap tersedia melalui konfigurasi koneksi. PHP memerlukan extension `pdo_mysql`, `pdo_sqlite`, `pdo_pgsql`, `mbstring`, `openssl`, dan `curl`. Frontend memerlukan Node.js 20.9+ dan npm. Composer memasang dependency backend.
 
 Jalankan dari folder ini pada PowerShell.
 
@@ -24,7 +37,10 @@ Jika Node bawaan komputer masih versi 16, gunakan `install.ps1 -NodePath 'C:\pat
 | `backend/src/Operations.php` | Akses cabang, katalog, pegawai, reservasi, POS, kas, laporan, audit, dan backup |
 | `backend/src/AiService.php` | Chat, pengetahuan, Content Studio, dan kredensial integrasi |
 | `backend/src/CustomerService.php` | Profil customer, pencarian nama/telepon, riwayat kunjungan, dan log perubahan catatan |
-| `backend/schema.sql` | Struktur 30 tabel SQLite, termasuk riwayat komisi per terapis, Gift Voucher, Customer, catatan, dan StaffComm |
+| `backend/src/DatabaseConnection.php` | Konfigurasi koneksi SQLite, MySQL/MariaDB, dan PostgreSQL dari environment server |
+| `backend/src/MySqlTransfer.php` | Migrasi SQLite ke MySQL, verifikasi seluruh kolom, dan backup SQL konsisten |
+| `backend/schema.mysql.sql` | Struktur MySQL/MariaDB, foreign key, indeks unik bersyarat, dan trigger log catatan |
+| `backend/schema.sql` | Struktur 32 tabel SQLite, termasuk riwayat komisi per terapis, Gift Voucher, Customer, catatan, dan StaffComm |
 | `frontend/app/` | Komponen React, halaman Next.js, Route Handler API, dan tema Kamalaya |
 
 ## Migrasi data dan akun
@@ -37,7 +53,24 @@ Untuk sumber atau tujuan lain, jalankan perintah berikut. Tujuan harus berupa fi
 php backend/bin/import-legacy.php 'C:\backup\kamalaya.sqlite3' 'C:\tujuan\kamalaya.sqlite3'
 ```
 
-Lokasi database runtime dapat diatur melalui environment server `DATABASE_PATH` atau `backend/.env.local`. `FRONTEND_ORIGIN` default `http://127.0.0.1:4180` dan `KAMALAYA_API_URL` pada server Next.js default `http://127.0.0.1:4182`. Environment lokal, database, dependency, dan hasil build diabaikan Git.
+Koneksi runtime ditentukan oleh `DATABASE_URL` di environment server atau `backend/.env.local`. Contoh tanpa kredensial nyata tersedia di `backend/.env.example`. Karakter khusus pada username/password harus di-URL-encode, misalnya `@` menjadi `%40`. Bila URL kosong, aplikasi menggunakan SQLite dari `DATABASE_PATH` atau `backend/var/kamalaya.sqlite3`. `FRONTEND_ORIGIN` default `http://127.0.0.1:4180` dan `KAMALAYA_API_URL` pada server Next.js default `http://127.0.0.1:4182`. Semua `.env.*.local`, database, dependency, dan hasil build diabaikan Git.
+
+### MySQL / MariaDB
+
+Konfigurasi lokal menggunakan host `localhost`, port `3306`, database `presisi`, dan user `presisi`. Password hanya disimpan dalam file environment lokal. Kebutuhan server: MySQL 8.0.16+ atau MariaDB 10.6+, dengan InnoDB, utf8mb4, dan izin membuat tabel, indeks, serta trigger dalam database tujuan. MySQL dan PostgreSQL menggunakan timestamp WIB dalam bentuk teks yang sama dengan data lama; nominal tetap rupiah bulat.
+
+Untuk migrasi SQLite ke database MySQL yang kosong, buat `backend/.env.mysql.local` berdasarkan contoh konfigurasi, lalu jalankan dari direktori aplikasi:
+
+```powershell
+php backend/bin/migrate-mysql.php --check
+php backend/bin/migrate-mysql.php --migrate --activate
+php backend/bin/database-info.php
+.\start.ps1
+```
+
+Migrasi menolak database tujuan yang sudah berisi data. Snapshot `pre-mysql-*.sqlite3` dan laporan verifikasi per tabel disimpan dalam `backend/var/`. Seluruh isi tabel dibandingkan memakai jumlah baris dan SHA-256 atas setiap kolom, termasuk hash password, ID, timestamp, dan data biner. Konfigurasi aktif baru diganti setelah impor lolos verifikasi. Sumber SQLite dipertahankan. DDL MySQL tidak transaksional; bila impor gagal, baris data di-rollback dan skema kosong yang telah diinisialisasi dapat tersisa untuk percobaan berikutnya. Jangan mengganti konfigurasi ke sumber SQLite lama setelah pencatatan baru masuk ke MySQL tanpa migrasi balik yang terencana.
+
+`access_revision` menjadi pengunci transaksi InnoDB untuk mempertahankan pemeriksaan kapasitas dan penulisan yang terserialisasi. Indeks unik berbasis kolom generated mempertahankan satu kas terbuka per cabang, satu diskon tertunda per reservasi, serta nomor revisi catatan yang unik. Trigger database menolak pengubahan/penghapusan log catatan.
 
 Implementasi Flask terdahulu tersedia melalui `start-legacy.ps1` dan memakai database `data/kamalaya.sqlite3`. Pilih satu versi sebagai tempat pencatatan operasional, karena database hasil salinan berkembang secara independen.
 
@@ -47,7 +80,7 @@ Isi nama/email/password owner dan dua nama cabang. Tidak ada akun default. Setel
 
 ## Tersedia
 
-Login dengan hash password, sesi dan CSRF; owner setara; akses per cabang; katalog Produk / Jasa; pegawai dan assignment jasa; jadwal tetap serta pengecualian; kehadiran; reservasi dengan pemeriksaan kapasitas; giliran otomatis saat mulai; POS; pembayaran satu metode; persetujuan diskon; pembatalan berbayar hangus; sesi kas bersama; rekap pembayaran; audit; CSV; backup SQLite; struk melalui dialog cetak browser.
+Login dengan hash password, sesi dan CSRF; owner setara; akses per cabang; katalog Produk / Jasa; pegawai dan assignment jasa; jadwal tetap serta pengecualian; kehadiran; reservasi dengan pemeriksaan kapasitas; giliran otomatis saat mulai; POS; pembayaran satu metode; persetujuan diskon; pembatalan berbayar hangus; sesi kas bersama; rekap pembayaran; audit; CSV; backup database; struk melalui dialog cetak browser.
 
 Form **Tambah pengguna** menempatkan Peran setelah Nama, dengan Terapis pada pilihan kedua. Untuk Terapis, email/password tidak ditampilkan dan tidak wajib di API. Terapis baru tanpa kredensial dicatat sebagai pegawai tanpa akses login; kredensial akun lama dipertahankan saat profil diedit tanpa email/password. Peran lain memerlukan email dan password saat membuat akun atau mengaktifkan akses login.
 
@@ -55,7 +88,7 @@ Form **Tambah pengguna** menempatkan Peran setelah Nama, dengan Terapis pada pil
 
 **Kas & Pembayaran** berada dalam submenu POS kasir, bersama Agenda reservasi. Buka POS kasir untuk menampilkan kedua submenu.
 
-Detail reservasi menampilkan lima aksi **Datang, Mulai, Selesai, Batalkan, Struk**. Aksi diaktifkan sesuai status: kedatangan dicatat saat reservasi masih menunggu pada tanggal yang sama, mulai memerlukan kedatangan tercatat, selesai memerlukan terapi berlangsung, dan pembatalan hanya sebelum mulai. Ketiga timestamp (`customer_arrived_at`, `actual_start`, `actual_end`) memakai jam server WIB; input timestamp dari browser tidak dipakai. Datang idempotent, sehingga pengulangan tidak mengubah waktu pertama. Waktu mulai/selesai tidak boleh mendahului kejadian sebelumnya. Timestamp terlihat pada detail, tabel agenda, riwayat Customer, struk, serta CSV. Batas durasi treatment dan pengecualian Owner tetap berlaku.
+Detail reservasi menampilkan lima aksi **Datang, Mulai, Selesai, Batalkan, Struk**. Aksi diaktifkan sesuai status: kedatangan dicatat saat reservasi masih menunggu pada tanggal yang sama, mulai memerlukan kedatangan tercatat, selesai memerlukan terapi berlangsung, dan pembatalan hanya sebelum mulai. Ketiga timestamp (`customer_arrived_at`, `actual_start`, `actual_end`) disimpan dalam WIB. Kasir dapat memilih jam melalui input 24 jam HH:MM; tanggal mengikuti kunjungan. Input timestamp penuh dari browser tetap diabaikan. Datang idempotent, sehingga pengulangan tidak mengubah waktu pertama. Waktu mulai/selesai tidak boleh mendahului kejadian sebelumnya. Timestamp terlihat pada detail, tabel agenda, riwayat Customer, struk, serta CSV. Batas durasi treatment dan pengecualian Owner tetap berlaku.
 
 Tombol **Beli Gift Voucher** membuka pembelian tersendiri: customer tersimpan atau baru, harga/nilai voucher yang dimasukkan manual dalam rupiah bulat positif, serta metode pembayaran. Nominal pembelian sama dengan nilai voucher. Sesi kas hari ini wajib terbuka; tunai memerlukan uang diserahkan yang cukup, sementara non-tunai memerlukan referensi dan konfirmasi bukti. Pembayaran dan kode unik `KGV-…` disimpan bersamaan, dengan request key untuk mencegah penerbitan ganda saat pengulangan permintaan. Struk voucher bisa dibuka kembali dari POS. Penjualan tercatat dalam profil Customer, penerimaan harian, laporan, CSV (kolom `type`/`voucher_code`), audit dan backup; pembayaran tunai menambah saldo kas yang diharapkan. Voucher tidak dihitung sebagai treatment atau komisi terapis. Kode voucher dan data pembelinya tidak ditambahkan ke snapshot Chat AI. Penukaran voucher, saldo parsial, kedaluwarsa, dan refund belum termasuk fitur pembelian ini.
 
@@ -78,9 +111,9 @@ Menu **Customer** tersedia untuk Owner, Manager, dan Kasir, mengikuti akses caba
 
 POS menyediakan pemilih customer tersimpan. Transaksi tanpa pilihan profil akan mencocokkan **nama dan nomor telepon yang sama dalam cabang yang sama**. Nama yang sama dengan nomor berbeda tidak digabung. Tanpa nomor telepon, pilih profil tersimpan secara eksplisit pada kunjungan berikutnya. Migrasi menautkan transaksi lama dengan aturan yang sama, mempertahankan snapshot nama/telepon transaksi, dan membuat backup `pre-customer-*.sqlite3` sebelum mengubah transaksi yang sudah ada. Profil lintas cabang tetap terpisah.
 
-Database aktif berada di `backend/var/kamalaya.sqlite3`. Backup dapat diunduh owner dari Pengguna & cabang. Backup mengandung informasi bisnis, hash password, dan ciphertext kredensial integrasi. Simpan secara privat.
+Database aktif mengikuti `DATABASE_URL`; pada konfigurasi MySQL lokal, data berada di database `presisi` pada server `localhost:3306`. File `backend/var/kamalaya.sqlite3` adalah sumber SQLite yang dipertahankan setelah migrasi. Backup dapat diunduh Owner dari Settings → Backup data. MySQL menghasilkan backup `.sql` dari snapshot InnoDB konsisten, mencakup skema, seluruh data, indeks, trigger, dan kredensial biner. Backup mengandung informasi bisnis, hash password, dan ciphertext kredensial integrasi. Simpan secara privat.
 
-Untuk pemulihan, hentikan kedua server, cadangkan database aktif beserta file WAL/SHM, lalu tempatkan backup pada lokasi database baru dan arahkan `DATABASE_PATH` ke sana. Jalankan aplikasi kembali dan periksa login serta transaksi. Kredensial DPAPI memerlukan akun Windows yang sama. Pemulihan pada mesin cabang lain belum diuji.
+Untuk pemulihan MySQL, hentikan kedua server, simpan backup database aktif, impor file SQL ke database baru yang kosong, lalu arahkan `DATABASE_URL` ke database tersebut. Jalankan aplikasi kembali dan periksa login serta transaksi. Untuk SQLite, tempatkan backup pada lokasi file baru dan arahkan `DATABASE_PATH` ke sana dengan URL kosong. Kredensial DPAPI memerlukan akun Windows yang sama. Pemulihan pada mesin cabang lain belum diuji.
 
 ## Pengujian
 
@@ -93,6 +126,10 @@ npm run build
 
 Gunakan runtime Node 20.9+ yang sama dengan launcher. Tes integrasi memulai server Symfony pada port 14182, menggunakan database sementara, dan menghentikannya setelah selesai. Versi komisi personal dan lifecycle reservasi lolos 655 pemeriksaan HTTP, tujuh tes timeline/pemilihan waktu, pemeriksaan sintaks PHP, dan build produksi Next.js. Cakupan baru meliputi komisi per terapis, isolasi antar terapis, riwayat tanggal berlaku, penolakan perubahan komisi lewat master/Settings, migrasi tarif lama, kedatangan idempotent, penolakan timestamp dari client, urutan datang/mulai/selesai, akses role/cabang, serta seluruh pemeriksaan akun, voucher, kas, Customer, dan CSV sebelumnya.
 
+Pengujian MySQL menggunakan `KAMALAYA_TEST_DATABASE_URL` yang menunjuk database kosong tersendiri di loopback. Mode HTTP: `node backend/tests/integration.mjs --mysql`. Pengujian migrasi: `php backend/tests/mysql.php`, dengan nama database berawalan `test_presisios_`. Suite migrasi membuat database sementara dengan akhiran `_restore` dan `_rollback`, sehingga akun uji memerlukan izin membuat/menghapus database uji tersebut. Mode HTTP juga mengizinkan awalan `presisios_test_` atau `kamalaya_test_`. Jangan menggunakan database `presisi` untuk pengujian: koneksi operasional ditolak oleh guard test, dan proses HTTP test tidak memuat `.env.local` produksi. Password database uji tetap ditempatkan dalam environment lokal.
+
+Validasi migrasi MySQL pada 13 Desember 2026: 655 pemeriksaan HTTP pada MySQL dan 655 pada SQLite, 40 pemeriksaan migrasi/backup-restore/constraint/konkurensi/rollback, tujuh tes timeline, lint PHP, pemeriksaan kebutuhan platform Composer, serta build produksi Next.js lulus. Data operasional pada 30 tabel dibandingkan dengan snapshot sebelum aktivasi koneksi MySQL. Frontend dan bootstrap API melalui proxy Next.js juga diperiksa setelah aplikasi dijalankan kembali.
+
 Mode `node backend/tests/integration.mjs --ui` mempertahankan database sementara setelah tes dan menjalankan frontend terpisah pada `http://localhost:14180`; Ctrl+C menghentikan server dan menghapus data uji. Browser diuji pada pembuatan terapis tanpa email/password, pergantian Peran yang menampilkan field kredensial, pembelian voucher manual Rp175.000/tunai Rp200.000 dengan kembalian Rp25.000 dan struk, serta Payment Rp130.000 pada reservasi berlangsung. Saldo kas hasil gabungan Rp305.000 dikonfirmasi melalui UI. Form voucher juga diperiksa pada lebar ponsel 390 px. Seluruh mutasi browser tersebut memakai database sementara, terpisah dari database operasional.
 
 Pengujian browser terbaru memastikan submenu POS → Kas & Pembayaran, perubahan komisi personal 40% ke 35% melalui StaffComm, tidak adanya field komisi di Edit pengguna, dan alur lengkap Datang → Mulai → Selesai hingga ketiga timestamp ditampilkan. Penyelesaian lebih awal memakai alasan pengecualian Owner pada fixture. Migrasi database operasional juga dibandingkan dengan snapshot dan seluruh nilai booking yang sudah ada tetap sama.
@@ -101,7 +138,7 @@ Pemeriksaan mencakup setup, login baru dan PBKDF2 lama, CSRF/origin, akses peran
 
 ## Batas versi ini
 
-Ini versi lokal untuk uji operasional, belum semua keputusan terbuka FRD diselesaikan. Belum ada edit/reschedule booking, koreksi/refund, pemulihan akun lewat email, integrasi printer langsung, deployment internet, multi-cabang melalui jaringan, offline sync, marketing, inventory, pembukuan penuh, OKR, atau AI agent. Dashboard berisi data aktual yang dimasukkan, bukan demo. Penilaian visual browser, printer fisik, dan uji pengguna cabang masih diperlukan sebelum produksi.
+Ini versi lokal untuk uji operasional, belum semua keputusan terbuka FRD diselesaikan. Belum ada edit/reschedule booking, koreksi/refund, pemulihan akun lewat email, integrasi printer langsung, deployment internet, multi-cabang melalui jaringan, offline sync, marketing, pembukuan penuh, OKR, atau AI agent. Dashboard berisi data aktual yang dimasukkan, bukan demo. Penilaian visual browser, printer fisik, dan uji pengguna cabang masih diperlukan sebelum produksi.
 
 
 ## Chat AI dan Pengetahuan AI
@@ -184,3 +221,15 @@ Validasi katalog/giliran: 655 pemeriksaan HTTP Symfony dan empat pemeriksaan mel
 
 
 
+
+## Inventory supplies cabang dan edit jam reservasi
+
+Inventory menampilkan supplies, satuan, saldo saat ini, quantity masuk/keluar pada periode terpilih, serta riwayat bertanggal dengan PIC kasir. Setiap supply terikat pada satu cabang. Quantity mendukung tiga angka desimal dengan penyimpanan bilangan bulat seperseribu satuan. PIC wajib merupakan kasir aktif dari cabang tersebut; nama PIC, nama supply, dan satuan disimpan sebagai snapshot riwayat. Satuan tidak dapat diganti setelah ada pergerakan stok. Saldo negatif, termasuk akibat pengeluaran bertanggal mundur yang mengurangi saldo hari berikutnya, ditolak. Request key mencegah pencatatan ganda. Pencatatan stok merupakan ledger tambah-saja melalui API; koreksi dicatat sebagai pergerakan baru dengan catatan.
+
+Default akses Inventory adalah Kelola bagi Owner, Manager, dan Kasir. Akses dapat disesuaikan dari Settings → Alokasi akses. Data cabang lain tetap ditolak oleh API bagi non-Owner. Periode riwayat default bulan berjalan, saldo mencakup seluruh riwayat, dan data halaman dimuat ulang setiap lima detik. Supplies ini dikelola tersendiri dari penjualan produk di POS; tidak ada pengurangan stok otomatis dari reservasi.
+
+Detail transaksi menyediakan input Datang, Mulai, Selesai dalam HH:MM (24 jam, WIB). Mengetik empat digit mengisi titik dua secara otomatis. Kolom yang belum tercatat disiapkan ke jam saat ini, tetapi hanya dicatat ketika aksi Datang/Mulai/Selesai ditekan. Simpan perubahan jam mengoreksi atribut yang sudah tercatat; tidak menandai tahapan yang belum terjadi. Izin Edit jam transaksi reservasi tersedia di tabel akses, default bagi Owner dan Kasir, dan tetap memerlukan akses Kelola reservasi. Format, waktu masa depan, urutan Datang ≤ Mulai ≤ Selesai, bentrok terapis, serta penyimpanan dari detail lama diperiksa server. Setiap koreksi mencatat pelaku, waktu, dan nilai sebelum/sesudah di audit. Ketentuan durasi dan alasan pengecualian Owner tetap berlaku saat menyelesaikan treatment.
+
+Skema runtime ditambah `inventory_items` dan `inventory_movements` (total 32 tabel), dengan inisialisasi tambahan yang aman untuk database MySQL yang sudah ada. Backup SQL dan transfer antar database mencakup kedua tabel; sumber SQLite lama dengan 30 tabel tetap dapat diimpor bila inventory tujuan masih kosong. Snapshot MySQL sebelum perubahan tersedia di `backend/var/pre-inventory-times-*.sql`.
+
+Validasi Inventory/jam: 776 pemeriksaan HTTP pada SQLite dan MySQL, 780 termasuk proxy Next.js, 42 pemeriksaan migrasi/backup-restore, tujuh tes timeline, lint PHP, dan build produksi lulus. UI kasir diuji pada tambah supply, masuk 5 botol dan keluar 1 botol dengan saldo 4, PIC kasir, input empat digit menjadi HH:MM, koreksi jam tersimpan setelah detail dibuka kembali, serta default jam pada atribut yang belum tercatat. Seluruh mutasi uji memakai database tersendiri. Perbandingan terhadap backup MySQL sebelum perubahan membuktikan seluruh 30 tabel lama beserta 346 barisnya tetap sama; kedua tabel Inventory operasional mulai dalam keadaan kosong.

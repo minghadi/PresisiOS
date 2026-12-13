@@ -10,10 +10,14 @@ if (-not (Test-Path "$backend/vendor/autoload.php") -or -not (Test-Path "$fronte
 foreach ($port in @(4180, 4182)) {
     if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) { throw "Port $port sedang dipakai. Hentikan server Kamalaya sebelumnya." }
 }
-if ((Test-Path "$PSScriptRoot/data/kamalaya.sqlite3") -and -not (Test-Path "$backend/var/kamalaya.sqlite3")) {
+$databaseDriver = & php "$backend/bin/database-info.php" --driver
+if ($LASTEXITCODE -ne 0) { throw 'Konfigurasi database tidak valid.' }
+if ($databaseDriver -eq 'sqlite' -and (Test-Path "$PSScriptRoot/data/kamalaya.sqlite3") -and -not (Test-Path "$backend/var/kamalaya.sqlite3")) {
     & php "$backend/bin/import-legacy.php"
     if ($LASTEXITCODE -ne 0) { throw 'Impor database gagal.' }
 }
+& php "$backend/bin/database-info.php"
+if ($LASTEXITCODE -ne 0) { throw 'Database belum dapat diakses. Periksa koneksi dan konfigurasi sebelum menjalankan aplikasi.' }
 $env:FRONTEND_ORIGIN = 'http://127.0.0.1:4180'
 $env:KAMALAYA_API_URL = 'http://127.0.0.1:4182'
 New-Item -ItemType Directory -Path "$backend/var" -Force | Out-Null

@@ -1,4 +1,5 @@
 const paths = {
+  box: "M3 7l9-4 9 4-9 4z M3 7v10l9 4 9-4V7 M12 11v10 M7 5l9 4",
   grid: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   activity: "M3 12h4l3-8 4 16 3-8h4",
   wallet: "M3 6h17v14H3z M3 6V3h14v3 M16 11h5v5h-5z",

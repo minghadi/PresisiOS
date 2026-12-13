@@ -181,7 +181,7 @@ class AiService
             fwrite($pipes[0],$key); fclose($pipes[0]);
             $encrypted = trim(stream_get_contents($pipes[1])); fclose($pipes[1]); stream_get_contents($pipes[2]); fclose($pipes[2]);
             Database::check(proc_close($process) === 0 && $encrypted !== '','Enkripsi Windows gagal. Key tidak disimpan.',503);
-            $query = $this->db->pdo->prepare('INSERT INTO integration_credentials(provider,encrypted,suffix,updated_at) VALUES(?,?,?,?) ON CONFLICT(provider) DO UPDATE SET encrypted=excluded.encrypted,suffix=excluded.suffix,updated_at=excluded.updated_at');
+            $query = $this->db->prepare('INSERT INTO integration_credentials(provider,encrypted,suffix,updated_at) VALUES(?,?,?,?) ON CONFLICT(provider) DO UPDATE SET encrypted=excluded.encrypted,suffix=excluded.suffix,updated_at=excluded.updated_at');
             $query->bindValue(1,$provider); $query->bindValue(2,base64_decode($encrypted),\PDO::PARAM_LOB); $query->bindValue(3,substr($key,-4)); $query->bindValue(4,Database::stamp()); $query->execute();
         }
         $this->operations->audit('Integrasi: '.$action,['provider' => $provider]);

@@ -96,3 +96,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS customer_profile_note_revision ON customer_not
 CREATE UNIQUE INDEX IF NOT EXISTS customer_visit_note_revision ON customer_note_changes(booking_id,revision) WHERE booking_id IS NOT NULL;
 CREATE TRIGGER IF NOT EXISTS customer_notes_no_update BEFORE UPDATE ON customer_note_changes BEGIN SELECT RAISE(ABORT,'Log catatan tidak dapat diubah'); END;
 CREATE TRIGGER IF NOT EXISTS customer_notes_no_delete BEFORE DELETE ON customer_note_changes BEGIN SELECT RAISE(ABORT,'Log catatan tidak dapat dihapus'); END;
+
+CREATE TABLE IF NOT EXISTS inventory_items(id INTEGER PRIMARY KEY,branch_id INTEGER NOT NULL REFERENCES branches,name TEXT NOT NULL,unit TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,version INTEGER NOT NULL DEFAULT 1,UNIQUE(branch_id,name));
+CREATE TABLE IF NOT EXISTS inventory_movements(id INTEGER PRIMARY KEY,request_key TEXT NOT NULL UNIQUE,payload_hash TEXT NOT NULL,branch_id INTEGER NOT NULL REFERENCES branches,item_id INTEGER NOT NULL REFERENCES inventory_items,direction TEXT NOT NULL CHECK(direction IN ('in','out')),quantity_milli INTEGER NOT NULL CHECK(quantity_milli>0),day TEXT NOT NULL,pic_id INTEGER NOT NULL REFERENCES users,pic_name TEXT NOT NULL,item_name TEXT NOT NULL,unit TEXT NOT NULL,note TEXT NOT NULL DEFAULT '',created_by INTEGER NOT NULL REFERENCES users,created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS inventory_branch_day ON inventory_movements(branch_id,day,id);
+CREATE INDEX IF NOT EXISTS inventory_item_day ON inventory_movements(item_id,day,id);

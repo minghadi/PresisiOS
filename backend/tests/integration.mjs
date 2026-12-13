@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { verifyInventoryAndTimes } from './inventory-times.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,7 +10,16 @@ import { setTimeout as wait } from 'node:timers/promises';
 const backend = fileURLToPath(new URL('../', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'kamalaya-symfony-'));
 const uiMode = process.argv.includes('--ui');
-const env = { ...process.env, APP_ENV: 'test', DATABASE_PATH: join(dir, 'test.sqlite3'), KAMALAYA_TEST_CLOCK: '2026-11-26T11:00:00', OPENAI_API_KEY: '', ...(uiMode ? { FRONTEND_ORIGIN: 'http://localhost:14180' } : {}) };
+const postgres = process.argv.includes('--postgresql');
+const mysql = process.argv.includes('--mysql');
+const testUrl = postgres || mysql ? process.env.KAMALAYA_TEST_DATABASE_URL : '';
+if (postgres || mysql) {
+  assert.ok(testUrl, 'Set KAMALAYA_TEST_DATABASE_URL to an empty, isolated server test database.');
+  const parsed = new URL(testUrl);
+  assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname) && /^\/(?:(?:kamalaya|presisios)_test_|test_presisios_)[a-z0-9_]+$/.test(parsed.pathname), 'HTTP tests only allow a dedicated test database on loopback.');
+  execFileSync('php', ['-r', `require 'vendor/autoload.php'; $db=new App\\Database(false); if($db->one($db->isMySql()?"SELECT count(*) n FROM information_schema.tables WHERE table_schema=DATABASE()":"SELECT count(*) n FROM pg_tables WHERE schemaname='public'")['n']!==0) throw new RuntimeException('Test database must be empty');`], {cwd:backend,env:{...process.env,DATABASE_URL:testUrl}});
+}
+const env = { ...process.env, APP_ENV: 'test', DATABASE_URL: testUrl, DATABASE_PATH: join(dir, 'test.sqlite3'), KAMALAYA_TEST_CLOCK: '2026-11-26T11:00:00', OPENAI_API_KEY: '', ...(uiMode ? { FRONTEND_ORIGIN: 'http://localhost:14180' } : {}) };
 const port = 14182;
 const server = spawn('php', ['-S', `127.0.0.1:${port}`, '-t', 'public', 'public/index.php'], { cwd: backend, env, windowsHide: true, stdio: ['ignore','ignore','pipe'] });
 let serverLog = '';
@@ -23,7 +33,7 @@ async function stopChild(child) {
 }
 let checks = 0;
 function sql(query) {
-  return execFileSync('php', ['-r', '$db=new PDO("sqlite:".getenv("DATABASE_PATH")); $db->exec($argv[1]);', query], { env }).toString();
+  return execFileSync('php', ['-r', 'require "vendor/autoload.php"; $db=new App\\Database(); $db->pdo->exec($argv[1]);', query], { cwd:backend, env }).toString();
 }
 function client(clientPort = port) {
   let cookie = '';
@@ -65,6 +75,7 @@ try {
   const therapist = data.people.find(p => p.role === 'terapis');
   const cashier = data.people.find(p => p.role === 'kasir');
   const book = (key, room = 1, planned = '2026-11-26T11:00') => ({ request_key: key, branch_id: 1, customer: '=Pelanggan test', service_id: 2, therapist_id: null, planned, kind: 'walk-in' });
+  await verifyInventoryAndTimes({ owner, client, cashier, therapist, sql });
   const first = await owner('bookings', book('first'));
   assert.equal((await owner('bookings', book('first'))).id, first.id);
   await owner('bookings', book('conflict-therapist'), 409);
@@ -308,7 +319,7 @@ try {
   assert.equal(noLogin.email, null);
   assert.equal(noLogin.login_enabled, 0);
   assert.equal(accounts.filter(person => person.email === null).length, 2);
-  const hiddenEmail = execFileSync('php', ['-r', '$db=new PDO("sqlite:".getenv("DATABASE_PATH")); $q=$db->prepare("SELECT email FROM users WHERE id=?"); $q->execute([$argv[1]]); echo $q->fetchColumn();', String(noLogin.id)], { env }).toString();
+  const hiddenEmail = execFileSync('php', ['-r', 'require "vendor/autoload.php"; $db=(new App\\Database())->pdo; $q=$db->prepare("SELECT email FROM users WHERE id=?"); $q->execute([$argv[1]]); echo $q->fetchColumn();', String(noLogin.id)], { cwd:backend, env }).toString();
   await client()('login', { email: hiddenEmail, password: '!no-login' }, 401);
   await owner('master', { ...therapistRecord, id: noLogin.id, name: 'Terapis Diperbarui' });
   assert.equal((await owner('state')).people.find(person => person.id === noLogin.id).login_enabled, 0);
@@ -392,7 +403,7 @@ try {
     foreach (["UPDATE customer_note_changes SET after_text='tamper'",'DELETE FROM customer_note_changes'] as $sql) {
       try { $db->pdo->exec($sql); exit(1); } catch (PDOException $e) { if (!str_contains($e->getMessage(),'Log catatan')) throw $e; }
     }
-    if($db->rows('PRAGMA foreign_key_check')) exit(2);`,], { cwd: backend, env });
+    if($db->connection['driver']==='sqlite' && $db->rows('PRAGMA foreign_key_check')) exit(2);`,], { cwd: backend, env });
   // Legacy users CHECK migration preserves existing identities and FK relations.
   execFileSync('php', ['-r', `require 'vendor/autoload.php';
     $path=$argv[1]; $pdo=new PDO('sqlite:'.$path);
@@ -406,7 +417,7 @@ try {
       ('old4',1,'Budi','','Refleksi',60,130000,1,'2026-11-26T17:00:00','2026-11-26T18:00:00','2026-11-26T18:05:00','walk-in','2026-11-26T17:00:00')");
     $pdo->exec(file_get_contents('schema.sql'));
     $pdo->exec("INSERT INTO hrd_rates(branch_id,effective_from,commission_basis_points,daily_allowance,updated_by,updated_at) VALUES(1,'2026-11-27',2700,25000,42,'2026-11-26T11:00:00')");
-    $_ENV['DATABASE_PATH']=$path; $migrated=new App\\Database();
+    $_ENV['DATABASE_URL']=''; $_ENV['DATABASE_PATH']=$path; $migrated=new App\\Database();
     if ($migrated->one('SELECT password FROM users WHERE id=42')['password']!=='legacy-hash') exit(1);
     if ($migrated->one('SELECT user_id FROM attendance')['user_id']!==42) exit(2);
     if ($migrated->rows('PRAGMA foreign_key_check')) exit(3);
@@ -440,11 +451,11 @@ try {
   const configured = await owner('integrations');
   assert.equal(configured.items[0].masked, '••••••••1234');
   assert.ok(!JSON.stringify(configured).includes('test-only-api-key'));
-  const encryptedType = execFileSync('php', ['-r', '$db=new PDO("sqlite:".getenv("DATABASE_PATH")); echo $db->query("SELECT typeof(encrypted) FROM integration_credentials")->fetchColumn();'], { env }).toString();
-  assert.equal(encryptedType, 'blob');
+  const encryptedType = execFileSync('php', ['-r', 'require "vendor/autoload.php"; $db=new App\\Database(); echo $db->isMySql()?"blob":$db->pdo->query("SELECT ".($db->isPostgres()?"pg_typeof":"typeof")."(encrypted) FROM integration_credentials")->fetchColumn();'], { cwd:backend, env }).toString();
+  assert.equal(encryptedType, postgres ? 'bytea' : 'blob');
   await owner('integrations/firecrawl', { action: 'delete' });
   const csv = await owner('export'); assert.ok(csv.includes("'=Pelanggan test"));
-  const backup = await owner('backup'); assert.ok(backup.startsWith('SQLite format 3'));
+  const backup = await owner('backup'); assert.ok(backup.startsWith(mysql ? '-- Kamalaya MySQL backup.' : postgres ? '-- Kamalaya PostgreSQL backup.' : 'SQLite format 3'));
   const ob = client(); await ob('login', { email: 'ob@example.test', password: 'Test-password-123' });
   const limited = await ob('state'); assert.equal(limited.people.length, 0); assert.deepEqual(limited.payments, []);
   await ob('customers', undefined, 403);
@@ -526,7 +537,7 @@ try {
   assert.deepEqual((await owner('access')).values, initialAccess);
   assert.ok((await owner('state')).audit.some(item => item.action === 'Alokasi akses role diperbarui'));
   assert.ok((await owner('state')).attendance.every(a => (a.user_id !== cashier.id && a.user_id !== 4)));
-  execFileSync('php', ['-r', `require 'vendor/autoload.php'; $db=new App\\Database(); if($db->one("SELECT count(*) n FROM rooms")['n']!==0) exit(1); if($db->one("SELECT count(*) n FROM bookings WHERE room_id IS NOT NULL")['n']!==0) exit(2); if($db->rows('PRAGMA foreign_key_check')) exit(3);`], {cwd:backend,env});
+  execFileSync('php', ['-r', `require 'vendor/autoload.php'; $db=new App\\Database(); if($db->one("SELECT count(*) n FROM rooms")['n']!==0) exit(1); if($db->one("SELECT count(*) n FROM bookings WHERE room_id IS NOT NULL")['n']!==0) exit(2); if($db->connection['driver']==='sqlite' && $db->rows('PRAGMA foreign_key_check')) exit(3);`], {cwd:backend,env});
   // Catalog CRUD, stable service identity, manual queue and therapist capability assignments.
   assert.ok(!(await owner('access')).features.some(item=>item.id==='my'));
   await owner('my', undefined, 404);
@@ -617,7 +628,7 @@ try {
   // Existing Werkzeug PBKDF2 accounts remain usable after import.
   const legacyHash = execFileSync('php', ['-r', "echo 'pbkdf2:sha256:600000$testsalt$'.hash_pbkdf2('sha256','Legacy-password-123','testsalt',600000);"]).toString();
   // Use parameter binding in this fixture as the hash contains dollar signs.
-  execFileSync('php', ['-r', '$db=new PDO("sqlite:".getenv("DATABASE_PATH")); $q=$db->prepare("UPDATE users SET password=? WHERE id=1"); $q->execute([$argv[1]]);', legacyHash], { env });
+  execFileSync('php', ['-r', 'require "vendor/autoload.php"; $db=(new App\\Database())->pdo; $q=$db->prepare("UPDATE users SET password=? WHERE id=1"); $q->execute([$argv[1]]);', legacyHash], { cwd:backend, env });
   await owner('logout', {}); await owner('login', { email: 'owner@example.test', password: 'Legacy-password-123' });
   await owner('master', { kind: 'user', id: cashier.id, name: 'Kasir', email: 'kasir@example.test', role: 'kasir', branch_id: 1, active: false, off_day: 6, shift_start: '11:00', shift_end: '20:00' });
   await kasir('state', undefined, 401);
@@ -630,7 +641,7 @@ try {
     $qc['scores']['merek']=9; $qc['gates'][4]=false; if (App\\AiService::verdict($qc,$qc)[0]) exit(3);
     echo 'QC gates passed';`], { cwd: backend }).toString();
   assert.equal(verdict, 'QC gates passed');
-  console.log(`Passed ${checks} HTTP checks against Symfony. Isolated database only.`);
+  console.log(`Passed ${checks} HTTP checks against Symfony (${mysql ? 'MySQL' : postgres ? 'PostgreSQL' : 'SQLite'}). Isolated database only.`);
   if (uiMode) {
     frontend = spawn(process.execPath, ['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','14180'], { cwd: resolve(backend,'../frontend'), env: { ...env, KAMALAYA_API_URL: `http://127.0.0.1:${port}` }, windowsHide: true, stdio: 'ignore' });
     const throughNext = client(14180);

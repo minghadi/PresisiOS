@@ -7,7 +7,9 @@ Push-Location (Join-Path $PSScriptRoot 'backend')
 try {
     composer install --no-interaction --prefer-dist
     if ($LASTEXITCODE -ne 0) { throw 'Composer install gagal.' }
-    if ((Test-Path '../data/kamalaya.sqlite3') -and -not (Test-Path 'var/kamalaya.sqlite3')) {
+    $databaseDriver = & php bin/database-info.php --driver
+    if ($LASTEXITCODE -ne 0) { throw 'Konfigurasi database tidak valid.' }
+    if ($databaseDriver -eq 'sqlite' -and (Test-Path '../data/kamalaya.sqlite3') -and -not (Test-Path 'var/kamalaya.sqlite3')) {
         php bin/import-legacy.php
         if ($LASTEXITCODE -ne 0) { throw 'Impor database gagal.' }
     }

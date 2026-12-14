@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { CustomerPicker } from "./customers";
+import VoucherDownload, { VoucherPreview, defaultVoucherExpiry, voucherDate } from "./voucher-download";
 
 const money = (value) =>
   new Intl.NumberFormat("id-ID", {
@@ -24,6 +25,7 @@ export function GiftVoucherForm({
   const [phone, setPhone] = useState("");
   const [picking, setPicking] = useState(false);
   const [amount, setAmount] = useState("");
+  const [expires, setExpires] = useState(() => defaultVoucherExpiry(today));
   const [method, setMethod] = useState("tunai");
   const [tendered, setTendered] = useState("");
   const [busy, setBusy] = useState(false);
@@ -43,6 +45,7 @@ export function GiftVoucherForm({
         phone,
         customer_id: customer?.id || null,
         amount: Number(amount),
+        expires_on: expires,
         method,
         tendered: method === "tunai" ? Number(tendered) : Number(amount),
         reference: values.reference || "",
@@ -67,7 +70,7 @@ export function GiftVoucherForm({
       </div>
       {!cashOpen && (
         <p className="form-error" role="alert">
-          Buka sesi kas hari ini melalui POS kasir → Kas & Pembayaran sebelum
+          Buka sesi kas hari ini melalui Kas &amp; Pembayaran sebelum
           menjual voucher.
         </p>
       )}
@@ -145,6 +148,11 @@ export function GiftVoucherForm({
         />
       </label>
       <label>
+        Berlaku sampai
+        <input name="expires_on" type="date" value={expires} min={today} required onChange={(event) => setExpires(event.target.value)} />
+        <small>Default akhir bulan keenam setelah pembelian. Berlaku hingga pukul 23.59 WIB.</small>
+      </label>
+      <label>
         Metode pembayaran
         <select
           name="method"
@@ -216,6 +224,9 @@ export function GiftVoucherForm({
 export function GiftVoucherReceipt({ voucher, branchName }) {
   return (
     <>
+      <VoucherPreview voucher={voucher}/>
+      <div className="voucher-validity"><span>Berlaku sampai</span><strong>{voucherDate(voucher.expires_on)} · 23.59 WIB</strong></div>
+      <VoucherDownload voucher={voucher} className="primary"/>
       <div className="receipt">
         <h2>KAMALAYA</h2>
         <p>Family Reflexology</p>
@@ -224,6 +235,7 @@ export function GiftVoucherReceipt({ voucher, branchName }) {
         <h3>GIFT VOUCHER</h3>
         <p className="voucher-code">{voucher.code}</p>
         <p>{voucher.created_at.replace("T", " ")} WIB</p>
+        <p>Berlaku sampai {voucherDate(voucher.expires_on)} · 23.59 WIB</p>
         <hr />
         <p>Pembeli: {voucher.customer}</p>
         {voucher.phone && <p>Telepon: {voucher.phone}</p>}

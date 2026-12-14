@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 import { Icon } from "./icons";
+import { voucherDate } from "./voucher-download";
 
 const money = (value) =>
   new Intl.NumberFormat("id-ID", {
@@ -358,6 +359,7 @@ function CustomerProfile({ api, id, editable }) {
                     {dateTime(voucher.created_at)} WIB ·{" "}
                     {voucher.method.toUpperCase()} · Lunas
                   </small>
+                  <small>Berlaku sampai {voucherDate(voucher.expires_on)} · 23.59 WIB</small>
                 </div>
                 <strong>{money(voucher.amount)}</strong>
               </div>
@@ -400,6 +402,10 @@ function CustomerProfile({ api, id, editable }) {
                   <div>
                     <dt>Datang</dt>
                     <dd>{dateTime(visit.customer_arrived_at)}</dd>
+                  </div>
+                  <div>
+                    <dt>Cuci</dt>
+                    <dd>{dateTime(visit.wash_at)}</dd>
                   </div>
                   <div>
                     <dt>Mulai terapi</dt>

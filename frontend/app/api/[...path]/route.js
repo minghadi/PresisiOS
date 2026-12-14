@@ -27,6 +27,7 @@ async function forward(request, context) {
       "content-disposition",
       "cache-control",
       "x-content-type-options",
+      "content-security-policy",
     ]) {
       if (response.headers.has(name))
         outgoing.set(name, response.headers.get(name));

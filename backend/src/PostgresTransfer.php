@@ -55,13 +55,16 @@ final class PostgresTransfer
             self::assertEmpty($target);
             $target->initializePostgres();
             $target->ensureInventory();
+            $target->ensureServiceTimes();
+            $target->ensureVoucherExpiry();
             $target->pdo->exec('DELETE FROM access_revision');
             foreach (self::TABLES as $table) {
                 if (!in_array($table,$tables,true)) continue;
                 $columns = $source->query('PRAGMA table_info("'.$table.'")')->fetchAll();
                 $names = array_column($columns, 'name');
                 $targetNames = array_column($target->rows("SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name=?", [$table]), 'column_name');
-                if (array_diff($names, $targetNames) || array_diff($targetNames, $names)) throw new \RuntimeException('Kolom sumber/tujuan berbeda pada tabel '.$table.'.');
+                $optional = match ($table) { 'bookings'=>['wash_at'], 'gift_vouchers'=>['expires_on'], default=>[] };
+                if (array_diff($names, $targetNames) || array_diff($targetNames, $names, $optional)) throw new \RuntimeException('Kolom sumber/tujuan berbeda pada tabel '.$table.'.');
                 $list = implode(',', array_map(fn($name) => '"'.$name.'"', $names));
                 $insert = $target->pdo->prepare('INSERT INTO "'.$table.'"('.$list.') VALUES('.implode(',', array_fill(0, count($names), '?')).')');
                 $rows = $source->query('SELECT '.$list.' FROM "'.$table.'"');
@@ -96,6 +99,10 @@ final class PostgresTransfer
                 $report[$table] = ['rows'=>0,'sha256'=>hash('sha256','')];
                 continue;
             }
+            if ($table === 'bookings' && !in_array('wash_at',array_column($columns,'name'),true)
+                && (int)$target->query('SELECT count(*) FROM bookings WHERE wash_at IS NOT NULL')->fetchColumn() !== 0) throw new \RuntimeException('Sumber lama tidak memiliki data Cuci yang ada di tujuan.');
+            if ($table === 'gift_vouchers' && !in_array('expires_on',array_column($columns,'name'),true)
+                && (int)$target->query('SELECT count(*) FROM gift_vouchers WHERE expires_on IS NOT NULL')->fetchColumn() !== 0) throw new \RuntimeException('Sumber lama tidak memiliki masa berlaku voucher yang ada di tujuan.');
             $keys = array_filter($columns, fn($column) => $column['pk'] > 0);
             usort($keys, fn($a, $b) => $a['pk'] <=> $b['pk']);
             $names = implode(',', array_map(fn($c) => '"'.$c['name'].'"', $columns));

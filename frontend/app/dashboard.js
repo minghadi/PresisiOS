@@ -13,6 +13,8 @@ import BookingTimes, { formatClockInput } from "./booking-times";
 import TherapistQueue from "./therapist-queue";
 import TherapistServices from "./therapist-services";
 import { GiftVoucherForm, GiftVoucherReceipt } from "./gift-voucher";
+import ReservationPayment from "./reservation-payment";
+import VoucherDownload, { voucherDate } from "./voucher-download";
 
 const rupiah = (value) =>
   new Intl.NumberFormat("id-ID", {
@@ -30,10 +32,10 @@ const menu = [
   ["dashboard", "Ringkasan", "grid"],
   ["operations", "Operasional", "activity"],
   ["pos", "POS kasir", "wallet"],
+  ["cash", "Kas & Pembayaran", "wallet"],
   ["reservations", "Reservasi", "calendar"],
   ["customers", "Customer", "users"],
   ["team", "Jadwal & tim", "users"],
-  ["discounts", "Persetujuan diskon", "shield"],
   ["reports", "Laporan", "chart"],
   ["hrd", "StaffComm", "users"],
   ["settings", "Settings", "settings"],
@@ -320,8 +322,7 @@ export default function Dashboard() {
                     result.permissions?.queue_order
                   : result.permissions?.[id];
         setPage(
-          menu.find(([id]) => permitted(id))?.[0] ||
-            (result.permissions?.cash ? "cash" : "none"),
+          menu.find(([id]) => permitted(id))?.[0] || "none",
         );
         setError("");
       })
@@ -460,6 +461,8 @@ export default function Dashboard() {
         (p) => mutate(path,p),
         "Catat jam kedatangan tamu dalam format 24 jam, zona waktu WIB.",
       );
+    if (action === "wash")
+      form("Catat jam cuci", timingFields, (p) => mutate(path,p), "Catat jam cuci dalam format 24 jam, zona waktu WIB.");
     if (action === "start")
       form(
         "Mulai terapi",
@@ -493,52 +496,12 @@ export default function Dashboard() {
           ? "Pembayaran yang sudah tercatat akan hangus."
           : "Alokasi jadwal akan dilepaskan.",
       );
-    if (action === "discount")
-      form(
-        "Ajukan diskon",
-        [
-          field("Nominal diskon (Rp)", "amount", "number", "", {
-            min: 1,
-            max: booking.price,
-          }),
-          field("Alasan", "reason"),
-        ],
-        (p) => mutate(path, p),
-      );
     if (action === "pay")
-      form(
-        "Catat pembayaran",
-        [
-          choice(
-            "Metode",
-            "method",
-            ["tunai", "qris", "transfer", "kartu"].map((v) => [
-              v,
-              v.toUpperCase(),
-            ]),
-            "tunai",
-          ),
-          field(
-            "Uang diserahkan untuk tunai (Rp)",
-            "tendered",
-            "number",
-            booking.price - booking.discount,
-            { min: 0 },
-          ),
-          field("Referensi bukti non-tunai", "reference", "text", "", {
-            required: false,
-            maxLength: 160,
-          }),
-          field(
-            "Saya sudah memeriksa bukti non-tunai",
-            "verified",
-            "checkbox",
-            false,
-          ),
-        ],
-        (p) => mutate(path, p),
-        `Total tagihan ${rupiah(booking.price - booking.discount)}.`,
-      );
+      setModal({ title:"Catat pembayaran", content:<ReservationPayment booking={booking} api={api}
+        cashOpen={Boolean(currentCash && currentCash.day === data.clock.slice(0,10))}
+        cancel={() => setModal(null)}
+        onBusy={(pending) => setModal((value) => value?.title === "Catat pembayaran" ? {...value,pending} : value)}
+        saved={() => {setModal(null); setRefresh((value) => value+1); setNotice("Pembayaran dan diskon tersimpan dalam riwayat aktivitas.");}}/> });
   }
   function details(b) {
     setModal({
@@ -553,7 +516,6 @@ export default function Dashboard() {
           <p>
             {b.planned.slice(0, 10)} · {time(b.planned)}
             <br />
-            {b.therapist || "Giliran otomatis saat mulai"}
           </p>
           <strong className="summary-total">
             {rupiah(b.price - b.discount)}
@@ -561,8 +523,9 @@ export default function Dashboard() {
           <Badge>{b.paid != null ? "lunas" : "Belum dibayar"}</Badge>
           <BookingTimes booking={b} clock={data.clock} api={api}
             editable={can("reservations",2) && can("reservation_times",2)} canAct={can("reservations",2)}
+            canAssign={can("reservations",2)} therapists={data.queue}
             action={(action,clock) => bookingAction(b,action,clock)}
-            saved={() => { setModal(null); setRefresh((value) => value+1); setNotice("Perubahan jam tersimpan dalam riwayat aktivitas."); }} />
+            saved={() => { setModal(null); setRefresh((value) => value+1); setNotice("Perubahan transaksi tersimpan dalam riwayat aktivitas."); }} />
           <div className="actions">
             <button disabled={!can("reservations",2) || b.status !== "menunggu"} onClick={() => bookingAction(b,"cancel")}>Batalkan</button>
             <button onClick={() => receipt(b)}>Struk</button>
@@ -575,9 +538,6 @@ export default function Dashboard() {
                   onClick={() => bookingAction(b, "pay")}
                 >
                   Catat pembayaran
-                </button>
-                <button onClick={() => bookingAction(b, "discount")}>
-                  Ajukan diskon
                 </button>
               </>
             )}
@@ -600,6 +560,7 @@ export default function Dashboard() {
               #{b.id} · {b.created_at.slice(0, 10)} · {b.customer}
             </p>
             <p>Datang: {timestamp(b.customer_arrived_at)}</p>
+            <p>Cuci: {timestamp(b.wash_at)}</p>
             <p>Mulai: {timestamp(b.actual_start)}</p>
             <p>Selesai: {timestamp(b.actual_end)}</p>
             <hr />
@@ -662,7 +623,7 @@ export default function Dashboard() {
   }
   function voucherReceipt(voucher) {
     setModal({
-      title: "Struk Gift Voucher",
+      title: "Gift Voucher & struk",
       content: (
         <GiftVoucherReceipt
           voucher={voucher}
@@ -806,7 +767,7 @@ export default function Dashboard() {
                     {b.planned.slice(0, 10)} · {b.kind}
                   </small>
                   <small>
-                    Datang {time(b.customer_arrived_at)} · Mulai{" "}
+                    Datang {time(b.customer_arrived_at)} · Cuci {time(b.wash_at)} · Mulai{" "}
                     {time(b.actual_start)} · Selesai {time(b.actual_end)}
                   </small>
                 </td>
@@ -990,15 +951,6 @@ export default function Dashboard() {
           <div className="stack">
             <Panel title="Perlu perhatian">
               <div className="steps">
-                <p>
-                  Pengajuan diskon menunggu{" "}
-                  <strong>
-                    {
-                      data.discounts.filter((d) => d.state === "menunggu")
-                        .length
-                    }
-                  </strong>
-                </p>
                 <p>
                   Terapis tersedia{" "}
                   <strong>
@@ -1496,6 +1448,7 @@ export default function Dashboard() {
                           <th>Kode voucher</th>
                           <th>Customer</th>
                           <th>Nilai voucher</th>
+                          <th>Berlaku sampai</th>
                           <th>Pembayaran</th>
                           <th>Kasir</th>
                           <th>Aksi</th>
@@ -1515,17 +1468,19 @@ export default function Dashboard() {
                               <small>{voucher.phone || "—"}</small>
                             </td>
                             <td className="num">{rupiah(voucher.amount)}</td>
+                            <td>{voucherDate(voucher.expires_on)}<small>{voucher.expires_on < data.clock.slice(0,10) ? "Kedaluwarsa" : "23.59 WIB"}</small></td>
                             <td>
                               {voucher.method.toUpperCase()}
                               <small>Lunas</small>
                             </td>
                             <td>{voucher.cashier}</td>
                             <td>
+                              <VoucherDownload voucher={voucher}/>
                               <button
                                 className="small"
                                 onClick={() => voucherReceipt(voucher)}
                               >
-                                Struk voucher
+                                Lihat voucher
                               </button>
                             </td>
                           </tr>
@@ -1607,48 +1562,6 @@ export default function Dashboard() {
         return team();
       case "cash":
         return cashView();
-      case "discounts":
-        return (
-          <Panel title="Pengajuan diskon">
-            {data.discounts.length ? (
-              data.discounts.map((d) => (
-                <div className="summary-row" key={d.id}>
-                  <div>
-                    <strong>
-                      #{d.booking_id} · {d.customer} · {rupiah(d.amount)}
-                    </strong>
-                    <p>{d.reason}</p>
-                    <Badge>{d.state}</Badge>
-                  </div>
-                  {can("discounts", 2) && d.state === "menunggu" && (
-                    <div className="actions">
-                      {["disetujui", "ditolak"].map((state) => (
-                        <button
-                          key={state}
-                          className="small"
-                          onClick={() =>
-                            confirm(
-                              state === "disetujui"
-                                ? "Setujui diskon"
-                                : "Tolak diskon",
-                              `discounts/${d.id}`,
-                              { state },
-                              `Transaksi #${d.booking_id}`,
-                            )
-                          }
-                        >
-                          {state === "disetujui" ? "Setujui" : "Tolak"}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))
-            ) : (
-              <Empty />
-            )}
-          </Panel>
-        );
       case "inventory":
         return <Inventory key={branch} api={api} branch={branch} today={data.clock.slice(0,10)} user={data.user}
           editable={can("inventory",2)} open={setModal} close={() => setModal(null)} />;
@@ -1830,13 +1743,8 @@ export default function Dashboard() {
         }}
       />
     );
-  const visible = menu.filter(([id]) =>
-    id === "pos" ? canPage("pos") || can("cash") : canPage(id),
-  );
-  const title =
-    page === "cash"
-      ? "Kas & Pembayaran"
-      : visible.find(([id]) => id === page)?.[1] || "Ringkasan";
+  const visible = menu.filter(([id]) => canPage(id));
+  const title = visible.find(([id]) => id === page)?.[1] || "Ringkasan";
   return (
     <>
       <a className="skip" href="#main">
@@ -1855,49 +1763,17 @@ export default function Dashboard() {
           </div>
           <div className="nav-label">Ruang kerja</div>
           <nav className="nav" aria-label="Navigasi utama">
-            {visible.map(([id, label, icon]) =>
-              id === "pos" ? (
-                <div className="nav-group" key={id}>
-                  <button
-                    className={["pos", "cash"].includes(page) ? "active" : ""}
-                    aria-expanded={["pos", "cash"].includes(page)}
-                    onClick={() => navigate(canPage("pos") ? "pos" : "cash")}
-                  >
-                    <Icon name={icon} />
-                    <span>{label}</span>
-                  </button>
-                  {["pos", "cash"].includes(page) && (
-                    <nav className="pos-submenu" aria-label="Submenu POS kasir">
-                      {[
-                        ["pos", "Agenda reservasi"],
-                        ["cash", "Kas & Pembayaran"],
-                      ]
-                        .filter(([section]) => canPage(section))
-                        .map(([section, name]) => (
-                          <button
-                            key={section}
-                            className={page === section ? "active" : ""}
-                            aria-current={page === section ? "page" : undefined}
-                            onClick={() => navigate(section)}
-                          >
-                            {name}
-                          </button>
-                        ))}
-                    </nav>
-                  )}
-                </div>
-              ) : (
-                <button
-                  key={id}
-                  className={page === id ? "active" : ""}
-                  aria-current={page === id ? "page" : undefined}
-                  onClick={() => navigate(id)}
-                >
-                  <Icon name={icon} />
-                  <span>{label}</span>
-                </button>
-              ),
-            )}
+            {visible.map(([id, label, icon]) => (
+              <button
+                key={id}
+                className={page === id ? "active" : ""}
+                aria-current={page === id ? "page" : undefined}
+                onClick={() => navigate(id)}
+              >
+                <Icon name={icon} />
+                <span>{label}</span>
+              </button>
+            ))}
           </nav>
           <div className="sidebar-foot">
             <div className="local">Database lokal</div>

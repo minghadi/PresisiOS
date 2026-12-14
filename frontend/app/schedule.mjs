@@ -19,12 +19,18 @@ export function buildSchedule(data, day) {
   const jobs = [];
   for (const booking of data.bookings) {
     if (booking.status === "dibatalkan") continue;
-    const start = minuteOnDay(booking.actual_start || booking.planned);
-    let end = booking.actual_end
+    const planned = minuteOnDay(booking.planned);
+    const allocatedEnd = booking.block_end ? minuteOnDay(booking.block_end) : planned + booking.duration;
+    const waiting = booking.status === "menunggu";
+    let start = minuteOnDay(!waiting && booking.actual_start || booking.planned);
+    let end = !waiting && booking.actual_end
       ? minuteOnDay(booking.actual_end)
-      : booking.block_end
-        ? minuteOnDay(booking.block_end)
-        : start + booking.duration;
+      : allocatedEnd;
+    // Freely edited clock attributes must not hide the reservation from its allocated slot.
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start >= DAY_MINUTES || end <= 0 || end <= start) {
+      start = planned;
+      end = allocatedEnd;
+    }
     if (booking.status === "berlangsung" && today) end = Math.max(end, now);
     if (start >= DAY_MINUTES || end <= 0 || end <= start) continue;
     jobs.push({

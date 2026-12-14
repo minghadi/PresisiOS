@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS gift_vouchers(
     customer TEXT NOT NULL,
     phone TEXT NOT NULL DEFAULT '',
     code TEXT NOT NULL UNIQUE,
+    expires_on TEXT,
     amount INTEGER NOT NULL CHECK(amount > 0),
     method TEXT NOT NULL CHECK(method IN ('tunai','qris','transfer','kartu')),
     tendered INTEGER NOT NULL CHECK(tendered >= amount),
@@ -37,7 +38,7 @@ CREATE TABLE IF NOT EXISTS gift_vouchers(
 );
 CREATE INDEX IF NOT EXISTS gift_vouchers_branch_date ON gift_vouchers(branch_id,created_at);
 CREATE INDEX IF NOT EXISTS gift_vouchers_customer ON gift_vouchers(customer_id);
-CREATE TABLE IF NOT EXISTS bookings(id INTEGER PRIMARY KEY, request_key TEXT UNIQUE NOT NULL, branch_id INTEGER NOT NULL REFERENCES branches, customer TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', service_id INTEGER REFERENCES services, service_name TEXT NOT NULL, duration INTEGER NOT NULL, price INTEGER NOT NULL, discount INTEGER NOT NULL DEFAULT 0, therapist_id INTEGER REFERENCES users, room_id INTEGER REFERENCES rooms, planned TEXT NOT NULL, block_end TEXT NOT NULL, room_end TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'menunggu', actual_start TEXT, actual_end TEXT, cancellation_reason TEXT, created_by INTEGER REFERENCES users, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS bookings(id INTEGER PRIMARY KEY, request_key TEXT UNIQUE NOT NULL, branch_id INTEGER NOT NULL REFERENCES branches, customer TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', service_id INTEGER REFERENCES services, service_name TEXT NOT NULL, duration INTEGER NOT NULL, price INTEGER NOT NULL, discount INTEGER NOT NULL DEFAULT 0, therapist_id INTEGER REFERENCES users, room_id INTEGER REFERENCES rooms, planned TEXT NOT NULL, block_end TEXT NOT NULL, room_end TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'menunggu', actual_start TEXT, actual_end TEXT, cancellation_reason TEXT, wash_at TEXT, created_by INTEGER REFERENCES users, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS payments(id INTEGER PRIMARY KEY, booking_id INTEGER NOT NULL UNIQUE REFERENCES bookings, method TEXT NOT NULL, amount INTEGER NOT NULL, tendered INTEGER NOT NULL, reference TEXT NOT NULL DEFAULT '', cash_id INTEGER REFERENCES cash, created_by INTEGER REFERENCES users, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS discounts(id INTEGER PRIMARY KEY, booking_id INTEGER REFERENCES bookings, amount INTEGER NOT NULL, reason TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'menunggu', requested_by INTEGER REFERENCES users, decided_by INTEGER REFERENCES users, created_at TEXT NOT NULL, decided_at TEXT);
 CREATE UNIQUE INDEX IF NOT EXISTS one_pending_discount ON discounts(booking_id) WHERE state='menunggu';

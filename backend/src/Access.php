@@ -18,7 +18,6 @@ class Access
         'attendance' => ['Catat kehadiran terapis', ['kasir' => 2]],
         'cash' => ['Kas & pembayaran', ['kasir' => 2]],
         'cash_movements' => ['Penyesuaian kas', []],
-        'discounts' => ['Persetujuan diskon', ['kasir' => 1]],
         'reports' => ['Laporan & ekspor transaksi', ['kasir' => 1]],
         'hrd' => ['StaffComm · perhitungan komisi & uang harian', ['manager' => 1]],
         'hrd_commissions' => ['StaffComm · pengaturan komisi terapis', ['manager' => 2]],

@@ -48,6 +48,7 @@ function client(clientPort = port) {
     });
     for (const value of response.headers.getSetCookie()) if (value.startsWith('kamalaya_symfony=')) cookie = value.split(';')[0];
     const text = await response.text();
+    request.lastHeaders = Object.fromEntries(response.headers);
     assert.equal(response.status, expected, `${path}: ${text}`); checks++;
     return response.headers.get('content-type')?.includes('json') ? JSON.parse(text) : text;
   }
@@ -74,6 +75,7 @@ try {
   data = await owner('state');
   const therapist = data.people.find(p => p.role === 'terapis');
   const cashier = data.people.find(p => p.role === 'kasir');
+  const obPerson = data.people.find(p => p.role === 'ob');
   const book = (key, room = 1, planned = '2026-11-26T11:00') => ({ request_key: key, branch_id: 1, customer: '=Pelanggan test', service_id: 2, therapist_id: null, planned, kind: 'walk-in' });
   await verifyInventoryAndTimes({ owner, client, cashier, therapist, sql });
   const first = await owner('bookings', book('first'));
@@ -93,15 +95,25 @@ try {
   assert.equal(timeline.actual_start, null);
   await owner(`bookings/${first.id}/start`, {});
   await owner(`bookings/${first.id}/start`, {}, 409);
-  await owner(`bookings/${first.id}/discount`, { amount: 10000, reason: 'Test diskon' });
+  await owner(`bookings/${first.id}/discount`, { amount: 10000, reason: 'Test diskon' }, 410);
+  await owner('discounts/1', {state:'disetujui'}, 410);
+  sql(`INSERT INTO discounts(booking_id,amount,reason,requested_by,created_at) VALUES(${first.id},20000,'Pending legacy approval',1,'2026-11-26T11:00:00')`);
   await owner('cash', { action: 'open', branch_id: 1, opening: 100000, closer_id: cashier.id });
-  await owner(`bookings/${first.id}/pay`, { method: 'tunai', tendered: 130000 }, 400);
-  data = await owner('state');
-  await owner(`discounts/${data.discounts[0].id}`, { state: 'disetujui' });
-  await owner(`bookings/${first.id}/pay`, { method: 'qris', verified: false, reference: '' }, 400);
-  await owner(`bookings/${first.id}/pay`, { method: 'tunai', tendered: 120000 });
-  await owner(`bookings/${first.id}/pay`, { method: 'tunai', tendered: 120000 });
+  const payingCashier = client(); await payingCashier('login',{email:'kasir@example.test',password:'Test-password-123'});
+  for (const discount of [-1,130001,1.5,'10000',true,null]) await payingCashier(`bookings/${first.id}/pay`,{method:'tunai',tendered:130000,discount},400);
+  await payingCashier(`bookings/${first.id}/pay`, {method:'tunai',tendered:120000,discount:10000,original_discount:1},409);
+  await payingCashier(`bookings/${first.id}/pay`, { method: 'qris', verified: false, reference: '',discount:10000 }, 400);
+  await payingCashier(`bookings/${first.id}/pay`, {method:'tunai',tendered:119999,discount:10000},400);
+  data = await payingCashier('state');
+  assert.equal(data.bookings.find(b=>b.id===first.id).discount,0); assert.equal(data.payments.length,0);
+  assert.equal(data.discounts,undefined); assert.equal(data.permissions.discounts,undefined);
+  await payingCashier(`bookings/${first.id}/pay`, { method: 'tunai', tendered: 120000, discount:10000,original_discount:0 });
+  await payingCashier(`bookings/${first.id}/pay`, { method: 'tunai', tendered: 120000, discount:10000 });
+  await payingCashier(`bookings/${first.id}/pay`, { method:'tunai',tendered:130000,discount:0 },409);
   data = await owner('state'); assert.equal(data.payments.length, 1); assert.equal(data.cash[0].calculated, 220000);
+  const discountLog = data.audit.find(a=>a.action==='Diskon pembayaran dicatat');
+  assert.equal(discountLog.user_id,cashier.id); assert.equal(discountLog.created_at,'2026-11-26T11:00:00');
+  assert.deepEqual(JSON.parse(discountLog.details),{booking_id:first.id,sebelum:0,sesudah:10000,harga:130000,total:120000});
   await owner('cash', { action: 'close', branch_id: 1, actual: 220000 }, 409);
   const kasir = client(); await kasir('login', { email: 'kasir@example.test', password: 'Test-password-123' });
   await kasir('state?branch=2', undefined, 403); await kasir('ai/knowledge', undefined, 403); await kasir('integrations', undefined, 403);
@@ -116,7 +128,7 @@ try {
   await owner('rooms/1/ready', {}, 410);
   await owner('master', {kind:'room',branch_id:1,name:'Removed'}, 400);
   await owner('attendance', {user_id:cashier.id}, 400);
-  await owner('attendance', {user_id:4}, 400);
+  await owner('attendance', {user_id:obPerson.id}, 400);
   assert.ok(!(await owner('state')).bookings.some(b => 'room_id' in b || 'room_end' in b));
   await kasir('cash', { action: 'close', branch_id: 1, actual: 220000 });
   const second = await owner('bookings', book('cancel', 2, '2026-11-26T13:00'));
@@ -349,6 +361,7 @@ try {
   await kasir('gift-vouchers', { ...voucherPayload, branch_id: 2 }, 403);
   await kasir('cash', { action: 'open', branch_id: 1, opening: 50000, closer_id: cashier.id });
   for (const amount of [0, -1, 1.5, '1000', true, 1000000001]) await kasir('gift-vouchers', { ...voucherPayload, amount }, 400);
+  for (const expires_on of ['2026-11-25','2027-02-30','2027-06-31','2027-05-31T23:59',123,'']) await kasir('gift-vouchers',{...voucherPayload,expires_on},400);
   await kasir('gift-vouchers', { ...voucherPayload, tendered: 249999 }, 400);
   await kasir('gift-vouchers', { ...voucherPayload, method: 'qris', reference: 'REF', verified: false }, 400);
   await kasir('gift-vouchers', { ...voucherPayload, method: 'qris', reference: ' ', verified: true }, 400);
@@ -359,6 +372,7 @@ try {
   await kasir('gift-vouchers', { ...voucherPayload, customer: 'Nama salah' }, 409);
   assert.equal((await owner('state')).vouchers.length, 0);
   const cashVoucher = (await kasir('gift-vouchers', voucherPayload)).voucher;
+  assert.equal(cashVoucher.expires_on,'2027-05-31');
   assert.match(cashVoucher.code, /^KGV-[A-F0-9]{12}$/);
   assert.equal(cashVoucher.amount, 250000);
   assert.equal(cashVoucher.tendered - cashVoucher.amount, 50000);
@@ -366,14 +380,31 @@ try {
   const repeatedVoucher = (await kasir('gift-vouchers', voucherPayload)).voucher;
   assert.equal(repeatedVoucher.id, cashVoucher.id);
   assert.equal(repeatedVoucher.code, cashVoucher.code);
+  assert.equal(repeatedVoucher.expires_on,cashVoucher.expires_on);
+  await kasir('gift-vouchers',{...voucherPayload,expires_on:'2027-06-30'},409);
   await kasir('gift-vouchers', { ...voucherPayload, amount: 240000 }, 409);
   await kasir('gift-vouchers', { ...voucherPayload, customer: [] }, 400);
   await owner('gift-vouchers', { ...voucherPayload, branch_id: 2 }, 409);
   for (const [method, amount] of [['qris',125000], ['transfer',50000], ['kartu',75000]]) {
-    const voucher = (await kasir('gift-vouchers', { ...voucherPayload, request_key: `voucher-${method}`, amount, method, reference: `REF-${method}`, verified: true })).voucher;
+    const voucher = (await kasir('gift-vouchers', { ...voucherPayload, request_key: `voucher-${method}`, amount, method, reference: `REF-${method}`, verified: true, ...(method==='qris'?{expires_on:'2027-06-30'}:{}) })).voucher;
     assert.equal(voucher.cash_id, null);
     assert.equal(voucher.tendered, amount);
+    assert.equal(voucher.expires_on,method==='qris'?'2027-06-30':'2027-05-31');
   }
+  const downloadedVoucher = await kasir(`gift-vouchers/${cashVoucher.id}/download`);
+  assert.match(kasir.lastHeaders['content-type'],/^image\/svg\+xml/);
+  assert.ok(kasir.lastHeaders['content-disposition'].includes(`Kamalaya-Gift-Voucher-${cashVoucher.code}.svg`));
+  assert.ok(kasir.lastHeaders['cache-control'].includes('no-store'));
+  assert.ok(downloadedVoucher.startsWith('<svg '));
+  assert.ok(downloadedVoucher.includes(cashVoucher.code) && downloadedVoucher.includes('31 Mei 2027') && downloadedVoucher.includes('Rp 250.000'));
+  assert.ok(downloadedVoucher.includes('data:image/png;base64,'));
+  await client()(`gift-vouchers/${cashVoucher.id}/download`,undefined,401);
+  await therapistClient(`gift-vouchers/${cashVoucher.id}/download`,undefined,403);
+  await manager(`gift-vouchers/${cashVoucher.id}/download`,undefined,403);
+  await kasir('gift-vouchers/9999999/download',undefined,404);
+  sql(`UPDATE gift_vouchers SET branch_id=2 WHERE id=${cashVoucher.id}`);
+  await kasir(`gift-vouchers/${cashVoucher.id}/download`,undefined,403);
+  sql(`UPDATE gift_vouchers SET branch_id=1 WHERE id=${cashVoucher.id}`);
   const voucherState = await kasir('state');
   assert.equal(voucherState.vouchers.length, 4);
   assert.equal(new Set(voucherState.vouchers.map(voucher => voucher.code)).size, 4);
@@ -511,8 +542,8 @@ try {
   await manager('bookings', {...book('managed-cross-branch',1,'2026-12-02T13:00'),branch_id:2}, 403);
   await manager('attendance', {user_id:therapist.id,available:true});
   await manager('attendance', {user_id:cashier.id}, 400);
-  await manager('attendance', {user_id:4}, 400);
-  await manager('attendance', {user_id:6}, 403);
+  await manager('attendance', {user_id:obPerson.id}, 400);
+  await manager('attendance', {user_id:other.id}, 403);
   await setAccess([['manager','reservations',0],['manager','attendance',0],['manager','customers',0],['manager','cash',0],['manager','catalog',0],['manager','studio',0],['manager','knowledge',0],['manager','integrations',0],['manager','hrd_violations',0],['manager','chat',0],['manager','therapist_services',0],['manager','queue_order',0]]);
   const revoked = await manager('state');
   assert.deepEqual(revoked.bookings, []); assert.deepEqual(revoked.payments, []); assert.deepEqual(revoked.queue, []);
@@ -530,13 +561,13 @@ try {
   await setAccess([['manager','users',2]]);
   await manager('master', {kind:'user',role:'owner',name:'Escalation'}, 403);
   await manager('master', {kind:'user',role:'terapis',id:1,branch_id:1,name:'Owner edit'}, 403);
-  await manager('master', {kind:'user',role:'manager',id:5,branch_id:1,name:'Self edit'}, 403);
+  await manager('master', {kind:'user',role:'manager',id:managerState.user.id,branch_id:1,name:'Self edit'}, 403);
   await manager('master', {kind:'user',role:'kasir',branch_id:1,name:'Privilege escalation'}, 403);
-  await manager('master', {kind:'exception',user_id:6,day:'2026-12-02',type:'izin',reason:'Cross branch'}, 403);
+  await manager('master', {kind:'exception',user_id:other.id,day:'2026-12-02',type:'izin',reason:'Cross branch'}, 403);
   access = await owner('access', {revision:access.revision,values:initialAccess});
   assert.deepEqual((await owner('access')).values, initialAccess);
   assert.ok((await owner('state')).audit.some(item => item.action === 'Alokasi akses role diperbarui'));
-  assert.ok((await owner('state')).attendance.every(a => (a.user_id !== cashier.id && a.user_id !== 4)));
+  assert.ok((await owner('state')).attendance.every(a => (a.user_id !== cashier.id && a.user_id !== obPerson.id)));
   execFileSync('php', ['-r', `require 'vendor/autoload.php'; $db=new App\\Database(); if($db->one("SELECT count(*) n FROM rooms")['n']!==0) exit(1); if($db->one("SELECT count(*) n FROM bookings WHERE room_id IS NOT NULL")['n']!==0) exit(2); if($db->connection['driver']==='sqlite' && $db->rows('PRAGMA foreign_key_check')) exit(3);`], {cwd:backend,env});
   // Catalog CRUD, stable service identity, manual queue and therapist capability assignments.
   assert.ok(!(await owner('access')).features.some(item=>item.id==='my'));
@@ -572,7 +603,7 @@ try {
   assert.ok(assignedWorker.service_ids.includes(jasa.id));
   await owner('therapist-services',{branch_id:1,therapist_id:therapist.id,version:assignedWorker.skills_version,service_ids:firstWorker.service_ids},409);
   await owner('therapist-services',{branch_id:1,therapist_id:cashier.id,version:1,service_ids:[jasa.id]},404);
-  await owner('therapist-services',{branch_id:1,therapist_id:6,version:1,service_ids:[jasa.id]},404);
+  await owner('therapist-services',{branch_id:1,therapist_id:other.id,version:1,service_ids:[jasa.id]},404);
   await owner('therapist-services',{branch_id:1,therapist_id:therapist.id,version:assignedWorker.skills_version,service_ids:[jasa.id,jasa.id]},400);
   await owner('therapist-services',{branch_id:1,therapist_id:therapist.id,version:assignedWorker.skills_version,service_ids:[999999]},404);
   await owner('therapist-services',{branch_id:1,therapist_id:therapist.id,version:assignedWorker.skills_version,service_ids:[],product_id:product.id},400);
@@ -650,6 +681,10 @@ try {
     const proxiedState = await throughNext('state?branch=1&day=2026-11-26');
     assert.ok(JSON.stringify(proxiedState).length > 65536);
     assert.ok(proxiedState.queue.length >= 3);
+    const proxiedVoucher = await throughNext(`gift-vouchers/${cashVoucher.id}/download`);
+    assert.ok(proxiedVoucher.includes(cashVoucher.code));
+    assert.match(throughNext.lastHeaders['content-type'],/^image\/svg\+xml/);
+    assert.ok(throughNext.lastHeaders['content-security-policy'].includes('sandbox'));
     console.log(`Passed ${checks} HTTP checks including the Next.js proxy with a response over 64 KiB.`);
     console.log('Isolated UI fixture: http://localhost:14180. Ctrl+C to stop and remove test data.');
     await new Promise(resolve => process.once('SIGINT', resolve));

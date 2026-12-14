@@ -41,6 +41,8 @@ INSERT INTO hrd_therapist_commissions VALUES(42,'2026-12-01',3000,41,'2026-12-13
 INSERT INTO hrd_violations VALUES(108,'fixture-fine',7,42,'2026-12-13','Uji',15000,41,'2026-12-13T12:05:00');
 INSERT INTO customer_note_changes VALUES(109,81,101,1,'','Catatan 日本',41,'Owner Test','2026-12-13T12:05:00');
 INSERT INTO customer_note_changes VALUES(110,81,NULL,1,'','Profil',41,'Owner Test','2026-12-13T12:05:00');");
+$pdo->exec("UPDATE bookings SET wash_at='2026-12-13T10:59:00' WHERE id=101");
+$pdo->exec("UPDATE gift_vouchers SET expires_on='2027-06-30' WHERE id=90");
 $insert = $pdo->prepare('INSERT INTO integration_credentials VALUES(?,?,?,?)');
 $blob = "\x00\xff\x10'\\\r\n\x80";
 $insert->bindValue(1, 'firecrawl'); $insert->bindValue(2, $blob, PDO::PARAM_LOB); $insert->bindValue(3, 'test'); $insert->bindValue(4, '2026-12-13T12:05:00'); $insert->execute();
@@ -68,6 +70,8 @@ $report = MySqlTransfer::copy($target, $root.'/snapshot.sqlite3');
 check(count($report) === 32, 'All 32 tables verified.');
 check(count(array_filter($report, fn($item) => $item['rows'] > 0)) === 32, 'Every table covered by fixtures.');
 check($target->one('SELECT customer_arrived_at FROM bookings WHERE id=101')['customer_arrived_at'] === '2026-12-13T10:58:00', 'Timestamps retained.');
+check($target->one('SELECT wash_at FROM bookings WHERE id=101')['wash_at'] === '2026-12-13T10:59:00', 'Cuci timestamp retained.');
+check($target->one('SELECT expires_on FROM gift_vouchers WHERE id=90')['expires_on'] === '2027-06-30','Voucher expiry retained.');
 foreach ([null,101] as $id) check($target->one('SELECT count(*) n FROM customer_note_changes WHERE booking_id IS NOT DISTINCT FROM ?', [$id])['n'] === 1, 'Null-safe note selector.');
 check($target->one('SELECT sum(amount) n FROM payments')['n'] === 120000, 'Aggregate money retains JSON integer type.');
 try { MySqlTransfer::copy($target, $root.'/snapshot.sqlite3'); throw new LogicException('Nonempty import unexpectedly allowed.'); }
@@ -103,7 +107,7 @@ check(str_starts_with(file_get_contents($backup), '-- Kamalaya MySQL backup.'), 
 $admin = DatabaseConnection::connect($target->connection);
 $created = [];
 try {
-    foreach (['_restore','_rollback'] as $suffix) {
+    foreach (['_restore','_rollback','_legacy'] as $suffix) {
         $name = $databaseName.$suffix;
         $admin->exec('CREATE DATABASE "'.$name.'" CHARACTER SET utf8mb4 COLLATE utf8mb4_bin');
         $created[] = $name;
@@ -122,6 +126,24 @@ try {
     $newId = $target->run('INSERT INTO products(name,price) VALUES(?,?)', ['After import', 1000]);
     $target->finish(false);
     check($newId > 71, 'New ID returned after import.');
+    PostgresTransfer::snapshot($sourcePath, $root.'/legacy-no-wash.sqlite3');
+    $legacySource = new PDO('sqlite:'.$root.'/legacy-no-wash.sqlite3');
+    $legacySource->exec('ALTER TABLE bookings DROP COLUMN wash_at');
+    $legacySource->exec('ALTER TABLE gift_vouchers DROP COLUMN expires_on');
+    $legacySource = null;
+    $_ENV['DATABASE_URL'] = preg_replace('~/'.preg_quote($databaseName,'~').'(?=\?|$)~', '/'.$databaseName.'_legacy', $url);
+    $legacyTarget = new Database(false);
+    $legacyReport = MySqlTransfer::copy($legacyTarget,$root.'/legacy-no-wash.sqlite3');
+    check(count($legacyReport) === 32 && $legacyTarget->one('SELECT wash_at FROM bookings WHERE id=101')['wash_at'] === null,'Old sources import with Cuci left NULL.');
+    $legacyVoucher = $legacyTarget->one('SELECT * FROM gift_vouchers WHERE id=90');
+    check($legacyVoucher['expires_on'] === null && App\GiftVoucher::present($legacyVoucher)['expires_on'] === '2027-06-30','Legacy voucher expiry derives from issue date without rewriting source data.');
+    $legacyTarget->pdo->exec('ALTER TABLE bookings DROP COLUMN wash_at');
+    $legacyTarget->pdo->exec('ALTER TABLE gift_vouchers DROP COLUMN expires_on');
+    $upgraded = new Database();
+    check($upgraded->one('SELECT wash_at FROM bookings WHERE id=101')['wash_at'] === null,'Existing MySQL tables gain a nullable Cuci column.');
+    check($upgraded->one('SELECT expires_on FROM gift_vouchers WHERE id=90')['expires_on'] === null,'Existing MySQL tables gain a nullable expiry column.');
+    check(MySqlTransfer::compare(PostgresTransfer::sqlite($root.'/legacy-no-wash.sqlite3'),$upgraded->pdo) === $legacyReport,'Additive migration preserves every old column.');
+    $upgraded = null; $legacyTarget = null;
     PostgresTransfer::snapshot($sourcePath, $root.'/invalid.sqlite3');
     $bad = new PDO('sqlite:'.$root.'/invalid.sqlite3');
     $bad->exec("INSERT INTO products(id,name,price) VALUES(2147483650,'Out of integer range',1)");

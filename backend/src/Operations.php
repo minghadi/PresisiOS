@@ -8,6 +8,7 @@ class Operations
 {
     public ?array $user = null;
     public const NAMES = ['Refleksi', 'Pijat tradisional', 'Pijat aromaterapi', 'Pijat shiatsu'];
+    private const CLOCK_FIELDS = ['customer_arrived_at'=>'arrival_time','wash_at'=>'wash_time','actual_start'=>'start_time','actual_end'=>'finish_time'];
 
     public function __construct(public Database $db, public Access $access) {}
 
@@ -69,6 +70,18 @@ class Operations
     {
         $session = $request->getSession();
         if ($request->isMethod('GET')) {
+            if (preg_match('#^gift-vouchers/(\d+)/download$#',$path,$match)) {
+                $this->allow('vouchers',1);
+                $voucher = $this->db->one('SELECT * FROM gift_vouchers WHERE id=?',[(int)$match[1]]);
+                Database::check((bool)$voucher,'Gift Voucher tidak ditemukan.',404);
+                $this->branch($voucher['branch_id']);
+                $branch = $this->db->one('SELECT name FROM branches WHERE id=?',[$voucher['branch_id']]);
+                return new Response(GiftVoucher::svg($voucher,$branch['name']),200,[
+                    'Content-Type'=>'image/svg+xml; charset=utf-8',
+                    'Content-Disposition'=>'attachment; filename="Kamalaya-Gift-Voucher-'.preg_replace('/[^A-Z0-9-]/i','',$voucher['code']).'.svg"',
+                    'Content-Security-Policy'=>"default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox",
+                ]);
+            }
             return match ($path) {
                 'bootstrap' => (function () use ($session) {
                     if (!$session->has('csrf')) { $session->set('csrf', bin2hex(random_bytes(32))); }
@@ -130,9 +143,10 @@ class Operations
             case 'cash': $this->cash($p); break;
             case 'access': return $this->access->save($p, $this);
             default:
+                if (preg_match('#^(?:bookings/\d+/discount|discounts/\d+)$#',$path)) throw new HttpException(410,'Persetujuan diskon sudah dihapus. Masukkan diskon langsung saat mencatat pembayaran.');
                 if (preg_match('#^bookings/(\d+)/times$#',$path,$m)) return $this->saveBookingTimes((int)$m[1],$p);
-                if (preg_match('#^bookings/(\d+)/(arrive|start|finish|cancel|pay|discount)$#', $path, $m)) { $this->bookingAction((int) $m[1], $m[2], $p); }
-                elseif (preg_match('#^discounts/(\d+)$#', $path, $m)) { $this->decide((int) $m[1], $p); }
+                if (preg_match('#^bookings/(\d+)/therapist$#',$path,$m)) return $this->saveBookingTherapist((int)$m[1],$p);
+                if (preg_match('#^bookings/(\d+)/(arrive|wash|start|finish|cancel|pay)$#', $path, $m)) { $this->bookingAction((int) $m[1], $m[2], $p); }
                 elseif (str_starts_with($path, 'rooms/')) { throw new HttpException(410, 'Fitur alokasi bilik telah dihapus.'); }
                 else { throw new HttpException(404, 'Tindakan tidak ditemukan.'); }
         }
@@ -146,7 +160,7 @@ class Operations
         self::date($day.'T00:00');
         $owner = $this->user['role'] === 'owner';
         $data = ['branches' => $this->db->rows('SELECT * FROM branches'.($owner ? '' : ' WHERE id=?'), $owner ? [] : [$bid]), 'day' => $day, 'user' => $this->user, 'permissions' => $this->access->permissions($this->user['role']), 'clock' => Database::stamp()];
-        foreach (['people','queue','services','attendance','exceptions','bookings','payments','vouchers','discounts','cash','audit','movements'] as $key) $data[$key] = [];
+        foreach (['people','queue','services','attendance','exceptions','bookings','payments','vouchers','cash','audit','movements'] as $key) $data[$key] = [];
         $actorAccess = $data['permissions'];
         $data['assignable_roles'] = array_values(array_filter(array_keys(Access::ROLES), function ($role) use ($owner, $actorAccess) {
             if ($owner) return true;
@@ -177,8 +191,7 @@ class Operations
             $data['payments'] = $this->db->rows("SELECT p.*,b.customer,b.status,b.service_name,b.duration,'treatment' AS type,NULL AS voucher_code FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE b.branch_id=? AND substr(p.created_at,1,10)=?
                 UNION ALL SELECT v.id,NULL,v.method,v.amount,v.tendered,v.reference,v.cash_id,v.created_by,v.created_at,v.customer,'terjual','Gift Voucher',0,'gift-voucher',v.code FROM gift_vouchers v WHERE v.branch_id=? AND substr(v.created_at,1,10)=? ORDER BY created_at,id", [$bid,$day,$bid,$day]);
         }
-        if ($this->can('vouchers')) $data['vouchers'] = $this->db->rows('SELECT v.*,u.name AS cashier FROM gift_vouchers v JOIN users u ON u.id=v.created_by WHERE v.branch_id=? AND substr(v.created_at,1,10)=? ORDER BY v.id DESC', [$bid,$day]);
-        if ($this->any('discounts','pos','dashboard')) $data['discounts'] = $this->db->rows('SELECT d.*,b.customer,b.price,b.branch_id FROM discounts d JOIN bookings b ON b.id=d.booking_id WHERE b.branch_id=? ORDER BY d.id DESC LIMIT 100', [$bid]);
+        if ($this->can('vouchers')) $data['vouchers'] = array_map([GiftVoucher::class,'present'],$this->db->rows('SELECT v.*,u.name AS cashier FROM gift_vouchers v JOIN users u ON u.id=v.created_by WHERE v.branch_id=? AND substr(v.created_at,1,10)=? ORDER BY v.id DESC', [$bid,$day]));
         if ($this->any('cash','pos','vouchers','dashboard')) {
             $data['cash'] = $this->db->rows('SELECT c.*,u.name AS closer FROM cash c LEFT JOIN users u ON u.id=c.closer_id WHERE c.branch_id=? ORDER BY c.id DESC LIMIT 30', [$bid]);
             foreach ($data['cash'] as &$c) $c['calculated'] = $this->cashTotal($c);
@@ -493,18 +506,24 @@ class Operations
         $name = Database::text($p['customer'] ?? null);
         $phone = CustomerService::phone($p['phone'] ?? '');
         $reference = $p['reference'] ?? '';
+        $expires = $p['expires_on'] ?? GiftVoucher::defaultExpiry(Database::stamp());
+        Database::check(is_string($expires) && preg_match('/^\d{4}-\d{2}-\d{2}$/D',$expires),'Tanggal berlaku voucher tidak valid.');
+        self::date($expires.'T00:00');
         Database::check(is_string($reference) && mb_strlen($reference) <= 160, 'Referensi pembayaran maksimal 160 karakter.');
         $existing = $this->db->one('SELECT * FROM gift_vouchers WHERE request_key=?',[$key]);
         if ($existing) {
             $this->branch($existing['branch_id']);
             Database::check($existing['branch_id'] === $branch && $existing['amount'] === $amount && $existing['customer'] === $name && $existing['phone'] === $phone && $existing['method'] === ($p['method'] ?? '') && $existing['reference'] === trim($reference) && $existing['tendered'] === (($p['method'] ?? '') === 'tunai' ? ($p['tendered'] ?? null) : $amount) && (empty($p['customer_id']) || $p['customer_id'] === $existing['customer_id']), 'Permintaan ini sudah tersimpan dengan data berbeda. Muat ulang sebelum membuat penjualan baru.',409);
+            $existing = GiftVoucher::present($existing);
+            Database::check(!array_key_exists('expires_on',$p) || $expires === $existing['expires_on'],'Permintaan voucher sudah tersimpan dengan masa berlaku berbeda.',409);
             return $existing;
         }
+        Database::check($expires >= Database::now()->format('Y-m-d'),'Masa berlaku voucher tidak boleh sebelum tanggal pembelian.');
         $payment = $this->paymentDetails($p, $branch, $amount);
         $customer = $this->saleCustomer($p, $branch);
         $code = 'KGV-'.strtoupper(bin2hex(random_bytes(6)));
-        $id = $this->db->run('INSERT INTO gift_vouchers(request_key,branch_id,customer_id,customer,phone,code,amount,method,tendered,reference,cash_id,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',[$key,$branch,$customer['id'],$customer['name'],$customer['phone'],$code,$amount,$payment['method'],$payment['tendered'],$payment['reference'],$payment['cash_id'],$this->user['id'],Database::stamp()]);
-        $this->audit('Gift Voucher terjual',['voucher_id' => $id,'kode' => $code,'nominal' => $amount,'metode' => $payment['method'],'customer_id' => $customer['id']],$branch);
+        $id = $this->db->run('INSERT INTO gift_vouchers(request_key,branch_id,customer_id,customer,phone,code,amount,method,tendered,reference,cash_id,created_by,created_at,expires_on) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',[$key,$branch,$customer['id'],$customer['name'],$customer['phone'],$code,$amount,$payment['method'],$payment['tendered'],$payment['reference'],$payment['cash_id'],$this->user['id'],Database::stamp(),$expires]);
+        $this->audit('Gift Voucher terjual',['voucher_id' => $id,'kode' => $code,'nominal' => $amount,'metode' => $payment['method'],'customer_id' => $customer['id'],'expires_on'=>$expires],$branch);
         return $this->db->one('SELECT * FROM gift_vouchers WHERE id=?',[$id]);
     }
 
@@ -515,60 +534,92 @@ class Operations
         $day = substr($existing ?? $booking['planned'],0,10);
         $moment = $existing && substr($existing,11,5) === $clock ? self::date($existing) : self::date($day.'T'.$clock);
         if (!$existing && $day === $now->format('Y-m-d') && $clock === $now->format('H:i')) $moment = $now;
-        Database::check($moment <= $now,'Jam pelayanan tidak boleh di masa depan.');
         return $moment;
     }
 
     private function saveBookingTimes(int $id, array $p): array
     {
-        $this->allow('reservations');
-        $this->allow('reservation_times');
+        $this->allow('reservations'); $this->allow('reservation_times');
         $before = $this->booking($id);
-        $fields = ['customer_arrived_at'=>'arrival_time','actual_start'=>'start_time','actual_end'=>'finish_time'];
         $original = $p['original_times'] ?? null;
-        Database::check(is_array($original) && count($original) === 3,'Muat ulang detail transaksi sebelum mengubah jam.');
-        $after = []; $beforeTimes = [];
-        foreach ($fields as $column=>$input) {
+        // Older open tabs can still update their three fields without overwriting Cuci.
+        $legacy = is_array($original) && count($original) === 3 && !array_key_exists('wash_at',$original);
+        Database::check(is_array($original) && (count($original) === 4 || $legacy),'Muat ulang detail transaksi sebelum mengubah jam.');
+        Database::check((bool)array_intersect(array_keys($p),array_values(self::CLOCK_FIELDS)),'Isi setidaknya satu jam pelayanan.');
+        $after = []; $beforeTimes = []; $changed = [];
+        foreach (self::CLOCK_FIELDS as $column=>$input) {
             $beforeTimes[$column] = $before[$column];
-            Database::check(array_key_exists($column,$original) && $original[$column] === $before[$column],'Jam transaksi sudah berubah. Muat ulang detail sebelum menyimpan.',409);
-            $after[$column] = $before[$column] === null ? null : $this->bookingMoment($before,$p[$input] ?? substr($before[$column],11,5),$before[$column])->format('Y-m-d\TH:i:s');
+            if (!($legacy && $column === 'wash_at')) Database::check(array_key_exists($column,$original) && $original[$column] === $before[$column],'Jam transaksi sudah berubah. Muat ulang detail sebelum menyimpan.',409);
+            else Database::check(!array_key_exists($input,$p),'Muat ulang detail untuk mengubah jam Cuci.',409);
+            $after[$column] = $before[$column];
+            if (array_key_exists($input,$p)) $after[$column] = $p[$input] === null || $p[$input] === '' ? null : $this->bookingMoment($before,$p[$input],$before[$column])->format('Y-m-d\TH:i:s');
+            if ($after[$column] !== $beforeTimes[$column]) $changed[] = $column;
         }
-        Database::check((bool)array_filter($after),'Catat Datang, Mulai, atau Selesai terlebih dahulu.');
-        Database::check(!$after['actual_start'] || ($after['customer_arrived_at'] && $after['customer_arrived_at'] <= $after['actual_start']),'Jam mulai tidak boleh sebelum jam datang.',409);
-        Database::check(!$after['actual_end'] || ($after['actual_start'] && $after['actual_start'] <= $after['actual_end']),'Jam selesai tidak boleh sebelum jam mulai.',409);
-        $end = $before['block_end'];
-        if ($after['actual_start'] && $after['actual_start'] !== $before['actual_start']) {
-            $start = self::date($after['actual_start']);
-            $end = $start->modify('+'.$before['duration'].' minutes')->format('Y-m-d\TH:i:s');
-            Database::check($start->format('H') >= 11 && substr($end,0,10) === substr($after['actual_start'],0,10) && substr($end,11,2) < '20','Treatment harus berada dalam jam operasional.');
-            if ($before['status'] === 'berlangsung') {
-                $candidate = array_replace($before,['planned'=>$after['actual_start'],'block_end'=>$end,'room_end'=>$end]);
-                Database::check($this->capacity($candidate,$id),'Perubahan jam bentrok dengan alokasi terapis.',409);
+        // These are editable recorded attributes, independent of workflow and allocated slots.
+        if ($changed) {
+            $this->db->run('UPDATE bookings SET customer_arrived_at=?,wash_at=?,actual_start=?,actual_end=? WHERE id=?',[$after['customer_arrived_at'],$after['wash_at'],$after['actual_start'],$after['actual_end'],$id]);
+            $this->audit('Jam reservasi diubah',['booking_id'=>$id,'sebelum'=>$beforeTimes,'sesudah'=>$after,'changed_fields'=>$changed],$before['branch_id']);
+        }
+        if (array_key_exists('therapist_id',$p)) return $this->saveBookingTherapist($id,$p);
+        return ['booking'=>$this->booking($id)];
+    }
+
+    private function saveBookingTherapist(int $id, array $p): array
+    {
+        $this->allow('reservations');
+        $before = $this->booking($id);
+        Database::check(array_key_exists('original_therapist_id',$p) && array_key_exists('therapist_id',$p),'Muat ulang detail transaksi sebelum mengubah terapis.');
+        Database::check($p['original_therapist_id'] === $before['therapist_id'] && ($p['original_status'] ?? null) === $before['status'],'Alokasi atau status reservasi sudah berubah. Muat ulang sebelum menyimpan.',409);
+        $next = $p['therapist_id'] === null ? null : Database::integer($p['therapist_id'],1);
+        if ($next === $before['therapist_id']) return ['booking'=>$before];
+        $active = in_array($before['status'],['menunggu','berlangsung'],true);
+        $candidate = array_replace($before,['therapist_id'=>$next]);
+        $therapist = null;
+        if ($next !== null) {
+            $therapist = $this->db->one("SELECT * FROM users WHERE id=? AND branch_id=? AND role='terapis' AND active=1",[$next,$before['branch_id']]);
+            Database::check((bool)$therapist,'Pilih terapis aktif dari cabang reservasi ini.');
+            Database::check((bool)$this->db->one('SELECT user_id FROM therapist_services WHERE user_id=? AND service_id=?',[$next,$before['service_id']]),'Terapis belum memiliki kompetensi untuk jasa ini.',409);
+            if ($active) Database::check($this->qualified($therapist,$candidate),'Jadwal kerja terapis tidak sesuai alokasi reservasi.',409);
+        } else Database::check(in_array($before['status'],['menunggu','dibatalkan'],true),'Reservasi berlangsung atau selesai harus memiliki terapis.');
+        if ($active) Database::check($this->capacity($candidate,$id),'Terapis bentrok atau kapasitas kompeten tidak tersedia pada alokasi tersebut.',409);
+        $day = substr($before['planned'],0,10);
+        if ($before['status'] === 'berlangsung') {
+            $attendance = $this->db->one('SELECT available FROM attendance WHERE user_id=? AND day=?',[$next,$day]);
+            Database::check($attendance && $attendance['available'] && !$this->db->one("SELECT id FROM bookings WHERE therapist_id=? AND status='berlangsung' AND id<>?",[$next,$id]),'Terapis pengganti harus sudah hadir, tersedia, dan tidak sedang menangani treatment lain.',409);
+        }
+        $oldName = $before['therapist_id'] ? ($this->db->one('SELECT name FROM users WHERE id=?',[$before['therapist_id']])['name'] ?? null) : null;
+        $this->db->run('UPDATE bookings SET therapist_id=? WHERE id=?',[$next,$id]);
+        if ($before['status'] === 'berlangsung') {
+            $this->db->run('UPDATE attendance SET last_turn=? WHERE user_id=? AND day=?',[Database::stamp(),$next,$day]);
+            if ($this->db->one('SELECT user_id FROM therapist_queue_order WHERE branch_id=? AND day=? LIMIT 1',[$before['branch_id'],$day])) {
+                $order = array_values(array_filter(array_column($this->queue($before['branch_id'],$day),'id'),fn($uid)=>$uid !== $next));
+                $this->storeQueue($before['branch_id'],$day,[...$order,$next]);
             }
         }
-        if ($before['therapist_id'] && $after['actual_start'] && ($after['actual_start'] !== $before['actual_start'] || $after['actual_end'] !== $before['actual_end'])) {
-            $until = $after['actual_end'] ?? $end;
-            foreach ($this->db->rows("SELECT planned,actual_start,actual_end,block_end FROM bookings WHERE therapist_id=? AND id<>? AND status IN ('menunggu','berlangsung','selesai')",[$before['therapist_id'],$id]) as $other) {
-                $otherStart = $other['actual_start'] ?? $other['planned'];
-                $otherEnd = $other['actual_end'] ?? $other['block_end'];
-                Database::check(!($after['actual_start'] < $otherEnd && $otherStart < $until),'Perubahan jam bertumpang tindih dengan treatment terapis lainnya.',409);
-            }
-        }
-        if ($after !== $beforeTimes) {
-            $this->db->run('UPDATE bookings SET customer_arrived_at=?,actual_start=?,actual_end=?,block_end=?,room_end=? WHERE id=?',[$after['customer_arrived_at'],$after['actual_start'],$after['actual_end'],$end,$end,$id]);
-            $this->audit('Jam reservasi diubah',['booking_id'=>$id,'sebelum'=>$beforeTimes,'sesudah'=>$after],$before['branch_id']);
-        }
+        $this->audit('Alokasi terapis reservasi diubah',['booking_id'=>$id,'status'=>$before['status'],
+            'sebelum'=>['therapist_id'=>$before['therapist_id'],'name'=>$oldName],
+            'sesudah'=>['therapist_id'=>$next,'name'=>$therapist['name'] ?? null]],$before['branch_id']);
         return ['booking'=>$this->booking($id)];
     }
 
     private function bookingAction(int $id, string $action, array $p): void
     {
-        $this->allow($action === 'pay' || $action === 'discount' ? 'pos' : 'reservations'); $b = $this->booking($id); $now = Database::now();
-        if (in_array($action,['arrive','start','finish'],true) && array_key_exists('time',$p)) {
+        $this->allow($action === 'pay' ? 'pos' : 'reservations'); $b = $this->booking($id); $now = Database::now();
+        if (in_array($action,['arrive','wash','start','finish'],true) && array_key_exists('time',$p)) {
             $this->allow('reservation_times');
             $now = $this->bookingMoment($b,$p['time']);
         }
         $stamp = $now->format('Y-m-d\TH:i:s');
+        if ($action === 'wash') {
+            $this->allow('reservation_times');
+            $stamp = $this->bookingMoment($b,$p['time'] ?? Database::now()->format('H:i'),$b['wash_at'])->format('Y-m-d\TH:i:s');
+            if ($stamp !== $b['wash_at']) {
+                $this->db->run('UPDATE bookings SET wash_at=? WHERE id=?',[$stamp,$id]);
+                $times = array_intersect_key($b,self::CLOCK_FIELDS);
+                $this->audit('Jam reservasi diubah',['booking_id'=>$id,'sebelum'=>$times,'sesudah'=>array_replace($times,['wash_at'=>$stamp]),'changed_fields'=>['wash_at'],'source_action'=>'wash'],$b['branch_id']);
+            }
+            return;
+        }
         if ($action === 'arrive') {
             if ($b['customer_arrived_at']) return;
             Database::check($b['status'] === 'menunggu','Kedatangan hanya dapat dicatat sebelum terapi dimulai.',409);
@@ -609,29 +660,23 @@ class Operations
             Database::check($b['status'] === 'menunggu','Hanya treatment belum dimulai yang dapat dibatalkan.',409);
             $this->db->run("UPDATE bookings SET status='dibatalkan',cancellation_reason=? WHERE id=?",[Database::text($p['reason'] ?? null),$id]);
         } elseif ($action === 'pay') {
-            if ($this->db->one('SELECT id FROM payments WHERE booking_id=?',[$id])) { return; }
+            if ($this->db->one('SELECT id FROM payments WHERE booking_id=?',[$id])) {
+                Database::check(!array_key_exists('discount',$p) || $p['discount'] === $b['discount'],'Pembayaran sudah tersimpan. Diskon transaksi lunas tidak dapat diubah.',409);
+                return;
+            }
             Database::check($b['status'] !== 'dibatalkan','Transaksi dibatalkan tidak dapat dibayar.');
-            Database::check(!$this->db->one("SELECT id FROM discounts WHERE booking_id=? AND state='menunggu'",[$id]),'Selesaikan persetujuan diskon sebelum membayar.');
-            $total = $b['price']-$b['discount'];
+            Database::check(!array_key_exists('original_discount',$p) || $p['original_discount'] === $b['discount'],'Diskon transaksi sudah berubah. Muat ulang sebelum membayar.',409);
+            $discount = array_key_exists('discount',$p) ? Database::integer($p['discount'],0,$b['price']) : $b['discount'];
+            $total = $b['price']-$discount;
             $payment = $this->paymentDetails($p, $b['branch_id'], $total);
+            $this->db->run('UPDATE bookings SET discount=? WHERE id=?',[$discount,$id]);
             $this->db->run('INSERT INTO payments(booking_id,method,amount,tendered,reference,cash_id,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)',[$id,$payment['method'],$total,$payment['tendered'],$payment['reference'],$payment['cash_id'],$this->user['id'],Database::stamp()]);
-        } else {
-            Database::check($b['status'] !== 'dibatalkan' && !$this->db->one('SELECT id FROM payments WHERE booking_id=?',[$id]),'Diskon hanya dapat diajukan sebelum pembayaran.');
-            $this->db->run('INSERT INTO discounts(booking_id,amount,reason,requested_by,created_at) VALUES(?,?,?,?,?)',[$id,Database::integer($p['amount'] ?? null,1,$b['price']),Database::text($p['reason'] ?? null),$this->user['id'],Database::stamp()]);
+            if ($discount !== $b['discount']) $this->audit('Diskon pembayaran dicatat',['booking_id'=>$id,'sebelum'=>$b['discount'],'sesudah'=>$discount,'harga'=>$b['price'],'total'=>$total],$b['branch_id']);
+            $p['discount'] = $discount; $p['total'] = $total;
         }
         $this->audit('Treatment: '.$action,['id' => $id]+$p,$b['branch_id']);
     }
 
-    private function decide(int $id, array $p): void
-    {
-        $this->allow('discounts'); $d = $this->db->one('SELECT * FROM discounts WHERE id=?',[$id]);
-        Database::check($d && $d['state'] === 'menunggu','Permintaan sudah diputuskan.',409); $b = $this->booking($d['booking_id']);
-        Database::check(!$this->db->one('SELECT id FROM payments WHERE booking_id=?',[$b['id']]) && $b['status'] !== 'dibatalkan','Transaksi sudah dibayar atau dibatalkan.',409);
-        $state = $p['state'] ?? ''; Database::check(in_array($state,['disetujui','ditolak'],true),'Keputusan tidak valid.');
-        $this->db->run('UPDATE discounts SET state=?,decided_by=?,decided_at=? WHERE id=?',[$state,$this->user['id'],Database::stamp(),$id]);
-        if ($state === 'disetujui') { $this->db->run('UPDATE bookings SET discount=? WHERE id=?',[$d['amount'],$b['id']]); }
-        $this->audit('Diskon '.$state,['id' => $id],$b['branch_id']);
-    }
 
 
 
@@ -667,10 +712,10 @@ class Operations
     private function export(Request $request): Response
     {
         $this->allow('reports', 2); $bid = $this->branch((int) $request->query->get('branch',1));
-        $rows = $this->db->rows("SELECT b.id,b.customer,b.service_name,b.duration,b.planned,b.status,b.price,b.discount,p.method,p.amount,p.created_at AS paid_at,'treatment' AS type,NULL AS voucher_code,b.customer_arrived_at,b.actual_start,b.actual_end FROM bookings b LEFT JOIN payments p ON p.booking_id=b.id WHERE b.branch_id=?
-            UNION ALL SELECT v.id,v.customer,'Gift Voucher',0,v.created_at,'terjual',v.amount,0,v.method,v.amount,v.created_at,'gift-voucher',v.code,NULL,NULL,NULL FROM gift_vouchers v WHERE v.branch_id=? ORDER BY planned,id",[$bid,$bid]);
+        $rows = $this->db->rows("SELECT b.id,b.customer,b.service_name,b.duration,b.planned,b.status,b.price,b.discount,p.method,p.amount,p.created_at AS paid_at,'treatment' AS type,NULL AS voucher_code,b.customer_arrived_at,b.wash_at,b.actual_start,b.actual_end FROM bookings b LEFT JOIN payments p ON p.booking_id=b.id WHERE b.branch_id=?
+            UNION ALL SELECT v.id,v.customer,'Gift Voucher',0,v.created_at,'terjual',v.amount,0,v.method,v.amount,v.created_at,'gift-voucher',v.code,NULL,NULL,NULL,NULL FROM gift_vouchers v WHERE v.branch_id=? ORDER BY planned,id",[$bid,$bid]);
         $out = fopen('php://temp','r+'); fwrite($out,"\xEF\xBB\xBF");
-        fputcsv($out,['id','customer','service_name','duration','planned','status','price','discount','method','amount','paid_at','type','voucher_code','customer_arrived_at','actual_start','actual_end']);
+        fputcsv($out,['id','customer','service_name','duration','planned','status','price','discount','method','amount','paid_at','type','voucher_code','customer_arrived_at','wash_at','actual_start','actual_end']);
         foreach ($rows as $r) { fputcsv($out,array_map(fn($v) => is_string($v) && preg_match('/^[=+@\-\t\r]/',$v) ? "'".$v : $v,$r)); }
         rewind($out); $content = stream_get_contents($out); fclose($out);
         return new Response($content,200,['Content-Type' => 'text/csv; charset=utf-8','Content-Disposition' => 'attachment; filename="kamalaya-transaksi.csv"']);

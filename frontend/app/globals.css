@@ -2233,23 +2233,6 @@ dialog textarea {
 .payment-link {
   margin: 0 6px 4px 0;
 }
-.nav-group > button {
-  width: 100%;
-}
-.nav .pos-submenu {
-  display: grid;
-  gap: 4px;
-  margin: 4px 0 6px 15px;
-  padding-left: 12px;
-  border-left: 1px solid #7d654b;
-}
-.nav .pos-submenu button {
-  padding: 9px 10px;
-  font-size: 12px;
-  min-height: 40px;
-  white-space: normal;
-  text-align: left;
-}
 .booking-timestamps {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -3175,6 +3158,36 @@ dialog textarea {
 }
 
 /* Inventory and editable reservation clocks */
+.inventory-item-row{cursor:pointer}.inventory-item-row:hover{background:#f3ede2}
+.inventory-item-link{display:grid;gap:4px;text-align:left;border:0;background:transparent;padding:0;min-height:0;width:100%;white-space:normal;color:#3d2c21}
+.inventory-item-link:hover{background:transparent;color:#754108}.inventory-item-link small{font-weight:400;color:#754108;font-size:11px}
+.inventory-item-link:focus-visible{outline:2px solid #754108;outline-offset:5px;border-radius:3px}
+.inventory-trend{display:grid;gap:20px}.inventory-trend-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
+.inventory-trend-heading h3{font:24px Georgia,serif}.inventory-trend-heading p,.inventory-trend-note{font-size:12px;color:var(--muted);margin-top:6px}
+.inventory-trend-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.inventory-trend-stats>div{display:grid;gap:8px;background:#f7f3eb;border:1px solid var(--border);border-radius:8px;padding:16px}
+.inventory-trend-stats span{font-size:12px;color:var(--muted)}.inventory-trend-stats strong{font-size:22px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.inventory-trend-stats strong small{font-size:12px;font-weight:400}
+.inventory-chart{min-width:0;border:1px solid var(--border);border-radius:10px;padding:16px;background:#fff}
+.inventory-chart h3{font-size:14px}.inventory-chart h3 small{font-size:12px;font-weight:400}
+.inventory-chart svg{display:block;width:100%;height:auto;margin-top:10px;touch-action:pan-y}
+.inventory-chart-selector{display:grid;gap:8px;font-size:12px;color:var(--muted)}.inventory-chart-selector input{width:100%;padding:0;accent-color:#754108;min-height:24px}
+.inventory-chart-day{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 20px;margin-top:12px;padding:14px;background:#f7f3eb;border-radius:8px;font-size:12px;font-variant-numeric:tabular-nums}
+.inventory-chart-day>span{display:flex;gap:8px}.inventory-chart-day .stock-in{color:#37684a}.inventory-chart-day .stock-out{color:#9a4b37}
+.inventory-trend-data summary{cursor:pointer;font-weight:600;color:#754108;padding:12px 0}.inventory-trend-data .table-wrap{max-height:300px;overflow:auto}.inventory-trend-data table{font-size:12px}
+@media(max-width:600px){.inventory-trend-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.inventory-trend-stats>div{padding:12px}.inventory-trend-stats strong{font-size:20px}.inventory-chart{padding:10px}.inventory-chart-day{display:grid;grid-template-columns:1fr 1fr}.inventory-chart-day>strong{grid-column:1/-1}}
+.payment-customer{display:grid;gap:4px;padding-bottom:8px}
+.payment-total{display:flex;justify-content:space-between;gap:16px;align-items:center;padding:20px;background:#f0e8d9;border:1px solid var(--border);border-radius:8px;color:#754108}
+.payment-total strong{font:28px Georgia,serif;font-variant-numeric:tabular-nums}
+.button-link{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:10px 16px;border:1px solid var(--border);border-radius:8px;background:#fff;color:#3d2c21;font-weight:600;font-size:13px;text-decoration:none;white-space:nowrap}
+.button-link:hover{background:#f0e8d9}.button-link:focus-visible{outline:2px solid #754108;outline-offset:3px}.button-link[aria-disabled=true]{opacity:.6;cursor:wait}
+.button-link.primary{background:#754108;color:#f7f3eb;border-color:#754108}.button-link.primary:hover{background:#613606}
+.button-link.small{min-height:32px;padding:7px 10px;font-size:12px}
+.voucher-download{display:inline-grid;gap:8px;vertical-align:middle;margin:4px 8px 4px 0;white-space:normal}
+.voucher-download .form-error{max-width:240px}
+.voucher-preview{display:grid;gap:10px;margin-bottom:16px}.voucher-preview img{display:block;width:100%;height:auto;border-radius:12px;box-shadow:0 8px 24px #3d2c2114}
+.voucher-validity{display:grid;gap:4px;padding:16px;background:#f7f3eb;border:1px solid var(--border);border-radius:8px;margin-bottom:12px}
+.voucher-validity span{color:var(--muted);font-size:12px}.voucher-validity strong{color:#754108}
+@media print{.voucher-preview,.voucher-validity,.voucher-download{display:none!important}}
 .inventory-filters{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end}
 .inventory-filters label{min-width:170px;flex:1}
 .inventory-unit{display:block;color:var(--muted);margin-top:4px}
@@ -3187,8 +3200,10 @@ dialog textarea {
 @media(max-width:767px){.inventory-stock-table{min-width:620px}.inventory-history-table{min-width:640px}}
 .booking-time-editor{border-top:1px solid var(--border);border-bottom:1px solid var(--border);padding:18px 0;display:grid;gap:14px}
 .booking-time-editor h3{margin:0}.booking-time-editor h3 small{font-weight:400;font-size:12px;color:var(--muted)}
-.booking-time-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.booking-time-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .booking-time-field{display:grid;gap:8px;align-content:start}
 .booking-time-field input{font-variant-numeric:tabular-nums;font-size:20px;letter-spacing:.04em;text-align:center}
 .booking-time-field small{font-size:11px;color:var(--muted)}
-@media(max-width:480px){.booking-time-grid{gap:8px}.booking-time-field label{font-size:11px}.booking-time-field input{padding:10px 5px;font-size:18px}.booking-time-field button{padding:10px 5px}.inventory-filters label{min-width:130px}}
+.booking-therapist-editor{display:grid;gap:12px;border-top:1px solid var(--border);padding-top:16px}
+.booking-therapist-editor small{color:var(--muted);font-size:12px;line-height:1.6}
+@media(max-width:480px){.booking-time-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.booking-time-field label{font-size:11px}.booking-time-field input{padding:10px 5px;font-size:18px}.booking-time-field button{padding:10px 5px}.inventory-filters label{min-width:130px}}

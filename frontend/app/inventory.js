@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import InventoryTrend from "./inventory-trend";
 
 const qty = (milli) => new Intl.NumberFormat("id-ID", { maximumFractionDigits: 3 }).format((milli || 0) / 1000);
 const dateLabel = (day) => new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(`${day}T00:00:00+07:00`));
@@ -39,6 +40,9 @@ export default function Inventory({ api, branch, today, user, editable, open, cl
   function movement(item, direction) {
     open({ title: direction === "in" ? "Catat stok masuk" : "Catat stok keluar", content: <MovementForm item={item} direction={direction} branch={branch} today={today} user={user} cashiers={info.cashiers} api={api} cancel={close} saved={() => saved("Pergerakan stok tersimpan.")} /> });
   }
+  function trend(item) {
+    open({ title: `Pergerakan stok · ${item.name}`, wide: true, content: <InventoryTrend itemId={item.id} branch={branch} api={api}/> });
+  }
   const items = info?.items.filter((item) => item.name.toLocaleLowerCase("id").includes(search.toLocaleLowerCase("id"))) || [];
   return <div className="stack">
     <section className="panel">
@@ -54,11 +58,11 @@ export default function Inventory({ api, branch, today, user, editable, open, cl
       {!info && !error && <p className="panel-body" role="status">Memuat inventory…</p>}
       {info && <>
         <div className="table-wrap"><table className="inventory-stock-table"><thead><tr><th>Supply</th><th>Satuan</th><th>Saldo saat ini</th><th>Masuk periode</th><th>Keluar periode</th>{editable && <th>Aksi</th>}</tr></thead>
-          <tbody>{items.length ? items.map((item) => <tr key={item.id}>
-            <td><strong>{item.name}</strong></td><td>{item.unit}</td><td className="money"><strong>{qty(item.balance_milli)}</strong></td><td>{qty(item.in_milli)}</td><td>{qty(item.out_milli)}</td>
+          <tbody>{items.length ? items.map((item) => <tr key={item.id} className="inventory-item-row" onClick={(event) => { if (!event.target.closest("button,a,input,select")) trend(item); }}>
+            <td><button className="inventory-item-link" onClick={() => trend(item)} aria-label={`Lihat grafik stok ${item.name}`}><strong>{item.name}</strong><small>Lihat grafik 30 hari</small></button></td><td>{item.unit}</td><td className="money"><strong>{qty(item.balance_milli)}</strong></td><td>{qty(item.in_milli)}</td><td>{qty(item.out_milli)}</td>
             {editable && <td><div className="inventory-actions"><button onClick={() => movement(item, "in")}>Masuk</button><button onClick={() => movement(item, "out")} disabled={!item.balance_milli}>Keluar</button><button onClick={() => edit(item)}>Edit</button></div></td>}
           </tr>) : <tr><td colSpan={editable ? 6 : 5}>Belum ada supply yang sesuai pencarian.</td></tr>}</tbody></table></div>
-        <p className="section-footer">Saldo saat ini dihitung dari seluruh riwayat. Kolom masuk/keluar mengikuti periode tanggal di atas.</p>
+        <p className="section-footer">Klik supply untuk melihat grafik 30 hari terakhir. Saldo saat ini dihitung dari seluruh riwayat; kolom masuk/keluar mengikuti periode tanggal di atas.</p>
       </>}
     </section>
     <section className="panel"><div className="panel-head"><div><h2>Riwayat stok masuk & keluar</h2><small>Quantity, tanggal, dan PIC kasir tersimpan untuk setiap pergerakan stok.</small></div></div>

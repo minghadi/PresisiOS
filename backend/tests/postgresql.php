@@ -41,6 +41,8 @@ INSERT INTO hrd_therapist_commissions VALUES(42,'2026-12-01',3000,41,'2026-12-13
 INSERT INTO hrd_violations VALUES(108,'fixture-fine',7,42,'2026-12-13','Uji',15000,41,'2026-12-13T12:05:00');
 INSERT INTO customer_note_changes VALUES(109,81,101,1,'','Catatan 日本',41,'Owner Test','2026-12-13T12:05:00');
 INSERT INTO customer_note_changes VALUES(110,81,NULL,1,'','Profil',41,'Owner Test','2026-12-13T12:05:00');");
+$pdo->exec("UPDATE bookings SET wash_at='2026-12-13T10:59:00' WHERE id=101");
+$pdo->exec("UPDATE gift_vouchers SET expires_on='2027-06-30' WHERE id=90");
 $insert = $pdo->prepare('INSERT INTO integration_credentials VALUES(?,?,?,?)');
 $blob = "\x00\xff\x10'\\\r\n\x80";
 $insert->bindValue(1, 'firecrawl'); $insert->bindValue(2, $blob, PDO::PARAM_LOB); $insert->bindValue(3, 'test'); $insert->bindValue(4, '2026-12-13T12:05:00'); $insert->execute();
@@ -60,6 +62,7 @@ $report = PostgresTransfer::copy($target, $root.'/snapshot.sqlite3');
 check(count($report) === 32, 'All 32 tables must be verified.');
 check(count(array_filter($report, fn($item) => $item['rows'] > 0)) === 32, 'Fixture covers every table.');
 check($target->one('SELECT customer_arrived_at FROM bookings WHERE id=101')['customer_arrived_at'] === '2026-12-13T10:58:00', 'Timestamps retained.');
+check($target->one('SELECT wash_at FROM bookings WHERE id=101')['wash_at'] === '2026-12-13T10:59:00', 'Cuci timestamp retained.');
 check($target->one('SELECT count(*) n FROM customer_note_changes WHERE booking_id IS NOT DISTINCT FROM ?', [null])['n'] === 1, 'Null note selectors work.');
 check($target->one('SELECT count(*) n FROM customer_note_changes WHERE booking_id IS NOT DISTINCT FROM ?', [101])['n'] === 1, 'Visit note selectors work.');
 try { PostgresTransfer::copy($target, $root.'/snapshot.sqlite3'); throw new LogicException('Nonempty import unexpectedly allowed.'); }

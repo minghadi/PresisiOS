@@ -19,11 +19,15 @@ class Database
         if ($this->isMySql()) {
             $this->initializeMySql();
             $this->ensureInventory();
+            $this->ensureServiceTimes();
+            $this->ensureVoucherExpiry();
             return;
         }
         if ($this->isPostgres()) {
             $this->initializePostgres();
             $this->ensureInventory();
+            $this->ensureServiceTimes();
+            $this->ensureVoucherExpiry();
             return;
         }
         $this->pdo->exec(file_get_contents(dirname(__DIR__).'/schema.sql'));
@@ -32,6 +36,8 @@ class Database
         $this->migrateArrivalAndCommission();
         $this->migrateOptionalRooms();
         $this->migrateCatalogAndQueue();
+        $this->ensureServiceTimes();
+        $this->ensureVoucherExpiry();
     }
 
     public function isPostgres(): bool
@@ -51,6 +57,35 @@ class Database
             : ($this->isPostgres() ? ($this->one("SELECT to_regclass('public.inventory_movements') AS name")['name'] ?? null)
             : $this->one("SELECT name FROM sqlite_master WHERE type='table' AND name='inventory_movements'"));
         if (!$exists) $this->pdo->exec(file_get_contents(dirname(__DIR__).'/migrations/inventory.'.$this->connection['driver'].'.sql'));
+    }
+
+    public function ensureServiceTimes(): void
+    {
+        $exists = $this->isMySql()
+            ? $this->one("SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='bookings' AND column_name='wash_at'")
+            : ($this->isPostgres() ? $this->one("SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='bookings' AND column_name='wash_at'")
+            : in_array('wash_at',array_column($this->rows('PRAGMA table_info(bookings)'),'name'),true));
+        if (!$exists) {
+            try { $this->pdo->exec('ALTER TABLE bookings ADD COLUMN wash_at '.($this->isMySql() ? 'VARCHAR(32)' : 'TEXT')); }
+            catch (\PDOException $error) {
+                // Another worker may have completed the same additive migration.
+                if (!in_array((string)$error->getCode(),['42S21','42701'],true) && !str_contains($error->getMessage(),'duplicate column')) throw $error;
+            }
+        }
+    }
+
+    public function ensureVoucherExpiry(): void
+    {
+        $exists = $this->isMySql()
+            ? $this->one("SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='gift_vouchers' AND column_name='expires_on'")
+            : ($this->isPostgres() ? $this->one("SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='gift_vouchers' AND column_name='expires_on'")
+            : in_array('expires_on',array_column($this->rows('PRAGMA table_info(gift_vouchers)'),'name'),true));
+        if (!$exists) {
+            try { $this->pdo->exec('ALTER TABLE gift_vouchers ADD COLUMN expires_on '.($this->isMySql() ? 'VARCHAR(10)' : 'TEXT')); }
+            catch (\PDOException $error) {
+                if (!in_array((string)$error->getCode(),['42S21','42701'],true) && !str_contains($error->getMessage(),'duplicate column')) throw $error;
+            }
+        }
     }
 
     public function initializeMySql(): void

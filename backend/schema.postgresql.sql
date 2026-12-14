@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS gift_vouchers(
     customer TEXT NOT NULL,
     phone TEXT NOT NULL DEFAULT '',
     code TEXT NOT NULL UNIQUE,
+    expires_on TEXT,
     amount INTEGER NOT NULL CHECK(amount > 0),
     method TEXT NOT NULL CHECK(method IN ('tunai','qris','transfer','kartu')),
     tendered INTEGER NOT NULL CHECK(tendered >= amount),
@@ -100,6 +101,7 @@ ALTER TABLE services ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 1
 ALTER TABLE services ADD COLUMN IF NOT EXISTS deleted_at TEXT;
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS customer_id INTEGER REFERENCES customers;
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS customer_arrived_at TEXT;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS wash_at TEXT;
 CREATE INDEX IF NOT EXISTS bookings_customer ON bookings(customer_id,planned);
 
 CREATE OR REPLACE FUNCTION reject_customer_note_change() RETURNS trigger

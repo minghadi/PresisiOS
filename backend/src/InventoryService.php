@@ -26,6 +26,7 @@ final class InventoryService
     {
         $this->operations->allow('inventory',$request->isMethod('GET') ? 1 : 2);
         if ($request->isMethod('GET') && $path === 'inventory') return $this->listing($request);
+        if ($request->isMethod('GET') && preg_match('#^inventory/items/(\d+)/trend$#',$path,$match)) return $this->trend($request,(int)$match[1]);
         if ($request->isMethod('POST') && $path === 'inventory/items') return $this->item($p);
         if ($request->isMethod('POST') && $path === 'inventory/movements') return $this->movement($p);
         throw new HttpException(404,'Halaman inventory tidak ditemukan.');
@@ -48,6 +49,38 @@ final class InventoryService
         $movements = $this->db->rows('SELECT * FROM inventory_movements WHERE branch_id=? AND day>=? AND day<=? ORDER BY day DESC,id DESC LIMIT 101 OFFSET '.$offset,[$branch,$from,$to]);
         return ['items'=>$items,'movements'=>array_slice($movements,0,100),'has_more'=>count($movements)>100,'page'=>$page,'from'=>$from,'to'=>$to,'today'=>$today,
             'cashiers'=>$this->db->rows("SELECT id,name FROM users WHERE branch_id=? AND role='kasir' AND active=1 ORDER BY name,id",[$branch])];
+    }
+
+    private function trend(Request $request, int $id): array
+    {
+        $branch = $this->operations->branch((int)$request->query->get('branch',$this->operations->user['branch_id'] ?: 1));
+        $item = $this->db->one('SELECT id,branch_id,name,unit,active FROM inventory_items WHERE id=? AND branch_id=?',[$id,$branch]);
+        Database::check((bool)$item,'Supply tidak ditemukan di cabang ini.',404);
+        $end = Database::now()->setTime(0,0);
+        $start = $end->modify('-29 days');
+        $from = $start->format('Y-m-d'); $to = $end->format('Y-m-d');
+        // One aggregate statement keeps opening stock and daily movements in the same snapshot.
+        // Older history becomes the opening balance; this does not use the paginated ledger.
+        $rows = $this->db->rows("SELECT CASE WHEN day<? THEN '' ELSE day END AS day,
+            sum(CASE WHEN direction='in' THEN quantity_milli ELSE 0 END) AS in_milli,
+            sum(CASE WHEN direction='out' THEN quantity_milli ELSE 0 END) AS out_milli
+            FROM inventory_movements WHERE item_id=? AND branch_id=? AND day<=?
+            GROUP BY CASE WHEN day<? THEN '' ELSE day END ORDER BY 1",[$from,$id,$branch,$to,$from]);
+        $opening = 0; $daily = [];
+        foreach ($rows as $row) {
+            if ($row['day'] === '') $opening = (int)$row['in_milli']-(int)$row['out_milli'];
+            else $daily[$row['day']] = ['in_milli'=>(int)$row['in_milli'],'out_milli'=>(int)$row['out_milli']];
+        }
+        $balance = $opening; $incoming = 0; $outgoing = 0; $days = [];
+        for ($date=$start;$date<=$end;$date=$date->modify('+1 day')) {
+            $day = $date->format('Y-m-d');
+            $movement = $daily[$day] ?? ['in_milli'=>0,'out_milli'=>0];
+            $incoming += $movement['in_milli']; $outgoing += $movement['out_milli'];
+            $balance += $movement['in_milli']-$movement['out_milli'];
+            $days[] = ['day'=>$day,...$movement,'balance_milli'=>$balance];
+        }
+        return ['item'=>$item,'from'=>$from,'to'=>$to,'today'=>$to,'opening_milli'=>$opening,
+            'in_milli'=>$incoming,'out_milli'=>$outgoing,'balance_milli'=>$balance,'days'=>$days];
     }
 
     private function item(array $p): array

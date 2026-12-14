@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { verifyTherapistReassignment } from './reservation-therapist.mjs';
 
 export async function verifyInventoryAndTimes({ owner, client, cashier, therapist, sql }) {
   const kasir = client();
@@ -28,6 +29,11 @@ export async function verifyInventoryAndTimes({ owner, client, cashier, therapis
   assert.equal(inventory.items.find(i => i.id === supply.id).in_milli, 0);
   assert.equal(inventory.items.find(i => i.id === supply.id).out_milli, 250);
   assert.equal(inventory.movements.length, 1); assert.ok(inventory.cashiers.every(i => i.id === cashier.id));
+  const stockTrend = await kasir(`inventory/items/${supply.id}/trend?branch=1`);
+  assert.equal(stockTrend.days.length,30); assert.equal(stockTrend.from,'2026-10-28'); assert.equal(stockTrend.to,'2026-11-26');
+  assert.equal(stockTrend.balance_milli,2250); assert.equal(stockTrend.days.at(-1).balance_milli,2250);
+  await kasir(`inventory/items/${other.id}/trend?branch=1`,undefined,404);
+  await kasir(`inventory/items/${other.id}/trend?branch=2`,undefined,403);
   await kasir('inventory?branch=1&from=2026-11-26&to=2026-11-01', undefined, 400);
   await kasir('inventory/items', { branch_id: 1, id: supply.id, version: supply.version, name: supply.name, unit: 'botol' }, 409);
   await kasir('inventory/items', { branch_id: 1, id: supply.id, version: supply.version, name: 'Minyak diganti nama', unit: 'liter' });
@@ -42,6 +48,7 @@ export async function verifyInventoryAndTimes({ owner, client, cashier, therapis
   matrix.values.kasir.inventory = 1;
   matrix = await owner('access', { revision: matrix.revision, values: matrix.values });
   await kasir('inventory?branch=1');
+  await kasir(`inventory/items/${supply.id}/trend?branch=1`);
   await kasir('inventory/movements', { ...move, request_key: 'inventory-readonly' }, 403);
   await owner('access', { revision: matrix.revision, values: defaults });
 
@@ -54,15 +61,24 @@ export async function verifyInventoryAndTimes({ owner, client, cashier, therapis
   const fixture = state.bookings.find(i => i.request_key === 'timing-fixture');
   const future = state.bookings.find(i => i.request_key === 'timing-future');
   const cross = (await owner('state?branch=2&day=2026-11-25')).bookings.find(i => i.request_key === 'timing-other-branch');
-  const original = (item) => ({ customer_arrived_at: item.customer_arrived_at, actual_start: item.actual_start, actual_end: item.actual_end });
-  await kasir(`bookings/${fixture.id}/times`, { original_times: original(fixture), arrival_time: '10:40', start_time: '11:00', finish_time: '12:00' }, 400);
-  await kasir(`bookings/${future.id}/arrive`, { time: '12:00' }, 400);
+  const original = (item) => ({ customer_arrived_at: item.customer_arrived_at, wash_at: item.wash_at ?? null, actual_start: item.actual_start, actual_end: item.actual_end });
+  let saved = (await kasir(`bookings/${fixture.id}/times`, { original_times: original(fixture), arrival_time: '10:40', wash_time: '10:42', start_time: '11:00', finish_time: '12:00' })).booking;
+  assert.equal(saved.wash_at,'2026-11-25T10:42:00'); assert.equal(saved.status,'menunggu');
+  saved = (await kasir(`bookings/${fixture.id}/times`, { original_times: original(saved), arrival_time: '', wash_time: '', start_time: '', finish_time: '' })).booking;
+  assert.equal(saved.wash_at,null); assert.equal(saved.actual_start,null);
+  await kasir(`bookings/${future.id}/arrive`, { time: '12:00' });
+  let unrestricted = (await owner('state?branch=1&day=2026-11-26')).bookings.find(i => i.id === future.id);
+  unrestricted = (await kasir(`bookings/${future.id}/times`, {original_times:original(unrestricted),arrival_time:'23:59',wash_time:'00:01',start_time:'22:45',finish_time:'01:05'})).booking;
+  assert.equal(unrestricted.customer_arrived_at,'2026-11-26T23:59:00'); assert.equal(unrestricted.wash_at,'2026-11-26T00:01:00');
+  assert.equal(unrestricted.actual_end,'2026-11-26T01:05:00'); assert.equal(unrestricted.status,'menunggu');
+  assert.equal(unrestricted.block_end,'2026-11-26T12:00:00');
   await kasir(`bookings/${cross.id}/times`, { original_times: original(cross) }, 403);
   await ob(`bookings/${fixture.id}/times`, {}, 403);
   await kasir(`bookings/${fixture.id}/arrive`, { time: '10:45' });
+  await kasir(`bookings/${fixture.id}/wash`, {time:'10:50'});
   let current = (await owner('state?branch=1&day=2026-11-25')).bookings.find(i => i.id === fixture.id);
   assert.equal(current.customer_arrived_at, '2026-11-25T10:45:00');
-  current = (await kasir(`bookings/${fixture.id}/times`, { original_times: original(current), arrival_time: '10:44', start_time: '11:00', finish_time: '12:00' })).booking;
+  current = (await kasir(`bookings/${fixture.id}/times`, { original_times: original(current), arrival_time: '10:44' })).booking;
   assert.equal(current.actual_start, null); assert.equal(current.actual_end, null);
   await kasir(`bookings/${fixture.id}/start`, { time: '10:40' }, 409);
   await kasir(`bookings/${fixture.id}/start`, { time: '11:05' });
@@ -75,7 +91,13 @@ export async function verifyInventoryAndTimes({ owner, client, cashier, therapis
   assert.equal(current.actual_start, '2026-11-25T11:00:00'); assert.equal(current.actual_end, '2026-11-25T12:00:00');
   await kasir(`bookings/${fixture.id}/times`, { original_times: previous, arrival_time: '10:40' }, 409);
   for (const value of ['24:00','9:00','10:60','11.00']) await kasir(`bookings/${fixture.id}/times`, { original_times: original(current), arrival_time: value }, 400);
-  await kasir(`bookings/${fixture.id}/times`, { original_times: original(current), arrival_time: '12:30' }, 409);
+  current = (await kasir(`bookings/${fixture.id}/times`, { original_times: original(current), arrival_time: '12:30',wash_time:'23:59' })).booking;
+  assert.equal(current.customer_arrived_at,'2026-11-25T12:30:00'); assert.equal(current.wash_at,'2026-11-25T23:59:00');
+  const clockLog = (await owner('state')).audit.find(i => i.action === 'Jam reservasi diubah' && JSON.parse(i.details).sesudah?.wash_at === '2026-11-25T23:59:00');
+  assert.equal(clockLog.user_id,cashier.id); assert.equal(clockLog.created_at,'2026-11-26T11:00:00');
+  const detail = JSON.parse(clockLog.details); assert.equal(detail.sebelum.wash_at,'2026-11-25T10:50:00');
+  assert.ok(detail.changed_fields.includes('wash_at'));
+  const csv = await owner('export?branch=1'); assert.ok(csv.includes('wash_at') && csv.includes('2026-11-25T23:59:00'));
   matrix = await owner('access');
   const timeDefaults = structuredClone(matrix.values);
   matrix.values.kasir.reservation_times = 0;
@@ -83,5 +105,6 @@ export async function verifyInventoryAndTimes({ owner, client, cashier, therapis
   await kasir(`bookings/${fixture.id}/times`, { original_times: original(current), arrival_time: '10:40' }, 403);
   await owner('access', { revision: matrix.revision, values: timeDefaults });
   assert.ok((await owner('state')).audit.some(i => i.action === 'Jam reservasi diubah'));
+  await verifyTherapistReassignment({ owner, kasir, ob, therapist, cashier, sql });
   sql(`DELETE FROM bookings WHERE request_key IN ('timing-fixture','timing-future','timing-other-branch'); DELETE FROM attendance WHERE user_id=${therapist.id} AND day='2026-11-25'`);
 }

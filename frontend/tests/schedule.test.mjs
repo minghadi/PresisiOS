@@ -33,6 +33,19 @@ function data(bookings = [booking]) {
   };
 }
 
+test("waiting allocations retain their slot when recorded clocks are edited freely", () => {
+  const schedule = buildSchedule(data([{ ...booking, actual_start:"2026-11-26T23:45:00", actual_end:"2026-11-26T00:01:00" }]),"2026-11-26");
+  assert.equal(schedule.jobs.length,1);
+  assert.equal(schedule.jobs[0].start,675); assert.equal(schedule.jobs[0].end,735);
+});
+
+test("out-of-order recorded clocks keep active and completed bookings visible", () => {
+  for (const status of ["berlangsung","selesai"]) {
+    const schedule=buildSchedule(data([{...booking,status,actual_start:"2026-11-26T23:45:00",actual_end:"2026-11-26T00:01:00"}]),"2026-11-26");
+    assert.equal(schedule.jobs.length,1); assert.equal(schedule.jobs[0].start,675); assert.equal(schedule.jobs[0].end,735);
+  }
+});
+
 test("timeline uses half-hour slots and half-open booking intervals", () => {
   const schedule = buildSchedule(data(), "2026-11-26");
   assert.equal(schedule.slots.length, 18);

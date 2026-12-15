@@ -34,7 +34,7 @@ final class InventoryService
 
     private function listing(Request $request): array
     {
-        $branch = $this->operations->branch((int)$request->query->get('branch',$this->operations->user['branch_id'] ?: 1));
+        $branch = $this->operations->branch((int)$request->query->get('branch',$this->operations->defaultBranch()));
         $today = Database::now()->format('Y-m-d');
         $from = self::day($request->query->get('from',substr($today,0,8).'01'));
         $to = self::day($request->query->get('to',Database::now()->format('Y-m-t')));
@@ -53,7 +53,7 @@ final class InventoryService
 
     private function trend(Request $request, int $id): array
     {
-        $branch = $this->operations->branch((int)$request->query->get('branch',$this->operations->user['branch_id'] ?: 1));
+        $branch = $this->operations->branch((int)$request->query->get('branch',$this->operations->defaultBranch()));
         $item = $this->db->one('SELECT id,branch_id,name,unit,active FROM inventory_items WHERE id=? AND branch_id=?',[$id,$branch]);
         Database::check((bool)$item,'Supply tidak ditemukan di cabang ini.',404);
         $end = Database::now()->setTime(0,0);

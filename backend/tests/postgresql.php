@@ -43,6 +43,11 @@ INSERT INTO customer_note_changes VALUES(109,81,101,1,'','Catatan 日本',41,'Ow
 INSERT INTO customer_note_changes VALUES(110,81,NULL,1,'','Profil',41,'Owner Test','2026-12-13T12:05:00');");
 $pdo->exec("UPDATE bookings SET wash_at='2026-12-13T10:59:00' WHERE id=101");
 $pdo->exec("UPDATE gift_vouchers SET expires_on='2027-06-30' WHERE id=90");
+$pdo->exec('INSERT INTO branch_service_prices VALUES(7,70,125000,1,3,NULL); INSERT INTO branch_product_prices VALUES(7,71,72000,0,2,NULL)');
+$logo='data:image/png;base64,'.base64_encode(file_get_contents(dirname(__DIR__,2).'/frontend/public/logo.png'));
+$pdo->prepare('UPDATE branches SET logo_data=?,version=4 WHERE id=7')->execute([$logo]);
+$pdo->exec("INSERT INTO branches(id,name,deleted_at) VALUES(8,'Cabang arsip','2026-12-13T12:05:00')");
+$query=$pdo->prepare('INSERT INTO branch_logo_chunks VALUES(?,?,?)');$query->bindValue(1,7,PDO::PARAM_INT);$query->bindValue(2,0,PDO::PARAM_INT);$query->bindValue(3,file_get_contents(dirname(__DIR__,2).'/frontend/public/logo.png'),PDO::PARAM_LOB);$query->execute();
 $insert = $pdo->prepare('INSERT INTO integration_credentials VALUES(?,?,?,?)');
 $blob = "\x00\xff\x10'\\\r\n\x80";
 $insert->bindValue(1, 'firecrawl'); $insert->bindValue(2, $blob, PDO::PARAM_LOB); $insert->bindValue(3, 'test'); $insert->bindValue(4, '2026-12-13T12:05:00'); $insert->execute();
@@ -59,8 +64,10 @@ $checks = 0;
 function check(bool $ok, string $message): void { global $checks; if (!$ok) throw new RuntimeException($message); $checks++; }
 
 $report = PostgresTransfer::copy($target, $root.'/snapshot.sqlite3');
-check(count($report) === 32, 'All 32 tables must be verified.');
-check(count(array_filter($report, fn($item) => $item['rows'] > 0)) === 32, 'Fixture covers every table.');
+check(count($report) === 35, 'All 35 tables must be verified.');
+check(count(array_filter($report, fn($item) => $item['rows'] > 0)) === 35, 'Fixture covers every table.');
+check($target->one('SELECT logo_data,version FROM branches WHERE id=7') === ['logo_data'=>$logo,'version'=>4],'Branch logo retained.');
+check($target->one('SELECT deleted_at FROM branches WHERE id=8')['deleted_at']==='2026-12-13T12:05:00','Archived branch retained.');
 check($target->one('SELECT customer_arrived_at FROM bookings WHERE id=101')['customer_arrived_at'] === '2026-12-13T10:58:00', 'Timestamps retained.');
 check($target->one('SELECT wash_at FROM bookings WHERE id=101')['wash_at'] === '2026-12-13T10:59:00', 'Cuci timestamp retained.');
 check($target->one('SELECT count(*) n FROM customer_note_changes WHERE booking_id IS NOT DISTINCT FROM ?', [null])['n'] === 1, 'Null note selectors work.');

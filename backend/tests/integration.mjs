@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { verifyInventoryAndTimes } from './inventory-times.mjs';
+import { verifyBranchProfiles } from './branch-profiles.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -653,6 +654,7 @@ try {
   await ob('therapist-services',{},403);
   access=await owner('access',{revision:access.revision,values:initialAccess});
   await owner('master', { kind: 'user', id: 1, name: 'Owner', email: 'owner@example.test', role: 'owner', active: false }, 400);
+  await verifyBranchProfiles({owner,kasir,manager,client});
   await owner('logout', {}); await owner('state', undefined, 401);
   await owner('login', { email: 'owner@example.test', password: 'wrong' }, 401);
   await owner('login', { email: 'owner@example.test', password: 'Test-password-123' });

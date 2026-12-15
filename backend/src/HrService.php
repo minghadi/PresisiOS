@@ -14,7 +14,7 @@ class HrService
         $this->operations->allow($feature, $request->isMethod('GET') ? 1 : 2);
         if (in_array($path, ['hrd/commissions','hrd/violations'], true)) $this->operations->allow('hrd', 1);
         $branch = $request->isMethod('GET')
-            ? (int) $request->query->get('branch', $this->operations->user['branch_id'] ?: 1)
+            ? (int) $request->query->get('branch', $this->operations->defaultBranch())
             : ($p['branch_id'] ?? null);
         $branch = $this->operations->branch($branch);
         if ($request->isMethod('GET')) {

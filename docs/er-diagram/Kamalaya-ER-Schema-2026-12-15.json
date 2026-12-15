@@ -1,0 +1,2802 @@
+{
+    "generated_on": "2026-12-15",
+    "engine": "MySQL \/ MariaDB",
+    "tables": {
+        "access_revision": {
+            "columns": [
+                {
+                    "name": "id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "revision",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "id",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": []
+        },
+        "ai_knowledge": {
+            "columns": [
+                {
+                    "name": "id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": "auto_increment"
+                },
+                {
+                    "name": "title",
+                    "type": "varchar(255)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "body",
+                    "type": "longtext",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "audience",
+                    "type": "varchar(16)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "active",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "updated_at",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "id",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": []
+        },
+        "application_migrations": {
+            "columns": [
+                {
+                    "name": "name",
+                    "type": "varchar(255)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "applied_at",
+                    "type": "varchar(255)",
+                    "nullable": "NO",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "name",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": []
+        },
+        "attendance": {
+            "columns": [
+                {
+                    "name": "user_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "day",
+                    "type": "varchar(10)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "arrived",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "available",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "last_turn",
+                    "type": "varchar(32)",
+                    "nullable": "YES",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "user_id",
+                    "position": 1
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "day",
+                    "position": 2
+                }
+            ],
+            "foreign_keys": [
+                {
+                    "name": "attendance_ibfk_1",
+                    "column_name": "user_id",
+                    "parent": "users",
+                    "parent_column": "id"
+                }
+            ]
+        },
+        "audit": {
+            "columns": [
+                {
+                    "name": "id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": "auto_increment"
+                },
+                {
+                    "name": "branch_id",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "user_id",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "action",
+                    "type": "varchar(255)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "details",
+                    "type": "longtext",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "created_at",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "branch_id",
+                    "non_unique": 1,
+                    "column_name": "branch_id",
+                    "position": 1
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "id",
+                    "position": 1
+                },
+                {
+                    "name": "user_id",
+                    "non_unique": 1,
+                    "column_name": "user_id",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": [
+                {
+                    "name": "audit_ibfk_1",
+                    "column_name": "branch_id",
+                    "parent": "branches",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "audit_ibfk_2",
+                    "column_name": "user_id",
+                    "parent": "users",
+                    "parent_column": "id"
+                }
+            ]
+        },
+        "bookings": {
+            "columns": [
+                {
+                    "name": "id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": "auto_increment"
+                },
+                {
+                    "name": "request_key",
+                    "type": "varchar(80)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "branch_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "customer",
+                    "type": "varchar(255)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "phone",
+                    "type": "varchar(80)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "service_id",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "service_name",
+                    "type": "varchar(255)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "duration",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "price",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "discount",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "therapist_id",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "room_id",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "planned",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "block_end",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "room_end",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "kind",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "status",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "actual_start",
+                    "type": "varchar(32)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "actual_end",
+                    "type": "varchar(32)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "cancellation_reason",
+                    "type": "longtext",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "created_by",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "created_at",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "customer_id",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "customer_arrived_at",
+                    "type": "varchar(32)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "wash_at",
+                    "type": "varchar(32)",
+                    "nullable": "YES",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "bookings_customer",
+                    "non_unique": 1,
+                    "column_name": "customer_id",
+                    "position": 1
+                },
+                {
+                    "name": "bookings_customer",
+                    "non_unique": 1,
+                    "column_name": "planned",
+                    "position": 2
+                },
+                {
+                    "name": "branch_id",
+                    "non_unique": 1,
+                    "column_name": "branch_id",
+                    "position": 1
+                },
+                {
+                    "name": "created_by",
+                    "non_unique": 1,
+                    "column_name": "created_by",
+                    "position": 1
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "id",
+                    "position": 1
+                },
+                {
+                    "name": "request_key",
+                    "non_unique": 0,
+                    "column_name": "request_key",
+                    "position": 1
+                },
+                {
+                    "name": "room_id",
+                    "non_unique": 1,
+                    "column_name": "room_id",
+                    "position": 1
+                },
+                {
+                    "name": "service_id",
+                    "non_unique": 1,
+                    "column_name": "service_id",
+                    "position": 1
+                },
+                {
+                    "name": "therapist_id",
+                    "non_unique": 1,
+                    "column_name": "therapist_id",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": [
+                {
+                    "name": "bookings_ibfk_1",
+                    "column_name": "branch_id",
+                    "parent": "branches",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "bookings_ibfk_2",
+                    "column_name": "service_id",
+                    "parent": "services",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "bookings_ibfk_3",
+                    "column_name": "therapist_id",
+                    "parent": "users",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "bookings_ibfk_4",
+                    "column_name": "room_id",
+                    "parent": "rooms",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "bookings_ibfk_5",
+                    "column_name": "created_by",
+                    "parent": "users",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "bookings_ibfk_6",
+                    "column_name": "customer_id",
+                    "parent": "customers",
+                    "parent_column": "id"
+                }
+            ]
+        },
+        "branches": {
+            "columns": [
+                {
+                    "name": "id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": "auto_increment"
+                },
+                {
+                    "name": "name",
+                    "type": "varchar(255)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "timezone",
+                    "type": "varchar(64)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "logo_data",
+                    "type": "mediumtext",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "version",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "deleted_at",
+                    "type": "varchar(32)",
+                    "nullable": "YES",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "id",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": []
+        },
+        "branch_logo_chunks": {
+            "columns": [
+                {
+                    "name": "branch_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "part",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "chunk_data",
+                    "type": "blob",
+                    "nullable": "NO",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "branch_id",
+                    "position": 1
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "part",
+                    "position": 2
+                }
+            ],
+            "foreign_keys": [
+                {
+                    "name": "branch_logo_chunks_ibfk_1",
+                    "column_name": "branch_id",
+                    "parent": "branches",
+                    "parent_column": "id"
+                }
+            ]
+        },
+        "branch_product_prices": {
+            "columns": [
+                {
+                    "name": "branch_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "product_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "price",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "active",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "version",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "deleted_at",
+                    "type": "varchar(32)",
+                    "nullable": "YES",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "branch_id",
+                    "position": 1
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "product_id",
+                    "position": 2
+                },
+                {
+                    "name": "product_id",
+                    "non_unique": 1,
+                    "column_name": "product_id",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": [
+                {
+                    "name": "branch_product_prices_ibfk_1",
+                    "column_name": "branch_id",
+                    "parent": "branches",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "branch_product_prices_ibfk_2",
+                    "column_name": "product_id",
+                    "parent": "products",
+                    "parent_column": "id"
+                }
+            ]
+        },
+        "branch_service_prices": {
+            "columns": [
+                {
+                    "name": "branch_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "service_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "price",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "active",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "version",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "deleted_at",
+                    "type": "varchar(32)",
+                    "nullable": "YES",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "branch_id",
+                    "position": 1
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "service_id",
+                    "position": 2
+                },
+                {
+                    "name": "service_id",
+                    "non_unique": 1,
+                    "column_name": "service_id",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": [
+                {
+                    "name": "branch_service_prices_ibfk_1",
+                    "column_name": "branch_id",
+                    "parent": "branches",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "branch_service_prices_ibfk_2",
+                    "column_name": "service_id",
+                    "parent": "services",
+                    "parent_column": "id"
+                }
+            ]
+        },
+        "cash": {
+            "columns": [
+                {
+                    "name": "id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": "auto_increment"
+                },
+                {
+                    "name": "branch_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "day",
+                    "type": "varchar(10)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "opening",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "opened_by",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "closer_id",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "closed_at",
+                    "type": "varchar(32)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "actual",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "expected",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "reason",
+                    "type": "longtext",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "open_branch_id",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": "STORED GENERATED"
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "branch_id",
+                    "non_unique": 1,
+                    "column_name": "branch_id",
+                    "position": 1
+                },
+                {
+                    "name": "closer_id",
+                    "non_unique": 1,
+                    "column_name": "closer_id",
+                    "position": 1
+                },
+                {
+                    "name": "one_open_cash",
+                    "non_unique": 0,
+                    "column_name": "open_branch_id",
+                    "position": 1
+                },
+                {
+                    "name": "opened_by",
+                    "non_unique": 1,
+                    "column_name": "opened_by",
+                    "position": 1
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "id",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": [
+                {
+                    "name": "cash_ibfk_1",
+                    "column_name": "branch_id",
+                    "parent": "branches",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "cash_ibfk_2",
+                    "column_name": "opened_by",
+                    "parent": "users",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "cash_ibfk_3",
+                    "column_name": "closer_id",
+                    "parent": "users",
+                    "parent_column": "id"
+                }
+            ]
+        },
+        "customers": {
+            "columns": [
+                {
+                    "name": "id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": "auto_increment"
+                },
+                {
+                    "name": "branch_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "name",
+                    "type": "varchar(255)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "name_key",
+                    "type": "varchar(255)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "phone",
+                    "type": "varchar(80)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "phone_key",
+                    "type": "varchar(80)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "created_at",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "customers_name",
+                    "non_unique": 1,
+                    "column_name": "branch_id",
+                    "position": 1
+                },
+                {
+                    "name": "customers_name",
+                    "non_unique": 1,
+                    "column_name": "name_key",
+                    "position": 2
+                },
+                {
+                    "name": "customers_phone",
+                    "non_unique": 1,
+                    "column_name": "branch_id",
+                    "position": 1
+                },
+                {
+                    "name": "customers_phone",
+                    "non_unique": 1,
+                    "column_name": "phone_key",
+                    "position": 2
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "id",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": [
+                {
+                    "name": "customers_ibfk_1",
+                    "column_name": "branch_id",
+                    "parent": "branches",
+                    "parent_column": "id"
+                }
+            ]
+        },
+        "customer_note_changes": {
+            "columns": [
+                {
+                    "name": "id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": "auto_increment"
+                },
+                {
+                    "name": "customer_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "booking_id",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "revision",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "before_text",
+                    "type": "longtext",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "after_text",
+                    "type": "longtext",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "user_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "actor_name",
+                    "type": "varchar(255)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "created_at",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "profile_customer_id",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": "STORED GENERATED"
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "customer_id",
+                    "non_unique": 1,
+                    "column_name": "customer_id",
+                    "position": 1
+                },
+                {
+                    "name": "customer_profile_note_revision",
+                    "non_unique": 0,
+                    "column_name": "profile_customer_id",
+                    "position": 1
+                },
+                {
+                    "name": "customer_profile_note_revision",
+                    "non_unique": 0,
+                    "column_name": "revision",
+                    "position": 2
+                },
+                {
+                    "name": "customer_visit_note_revision",
+                    "non_unique": 0,
+                    "column_name": "booking_id",
+                    "position": 1
+                },
+                {
+                    "name": "customer_visit_note_revision",
+                    "non_unique": 0,
+                    "column_name": "revision",
+                    "position": 2
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "id",
+                    "position": 1
+                },
+                {
+                    "name": "user_id",
+                    "non_unique": 1,
+                    "column_name": "user_id",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": [
+                {
+                    "name": "customer_note_changes_ibfk_1",
+                    "column_name": "customer_id",
+                    "parent": "customers",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "customer_note_changes_ibfk_2",
+                    "column_name": "booking_id",
+                    "parent": "bookings",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "customer_note_changes_ibfk_3",
+                    "column_name": "user_id",
+                    "parent": "users",
+                    "parent_column": "id"
+                }
+            ]
+        },
+        "discounts": {
+            "columns": [
+                {
+                    "name": "id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": "auto_increment"
+                },
+                {
+                    "name": "booking_id",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "amount",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "reason",
+                    "type": "longtext",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "state",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "requested_by",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "decided_by",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "created_at",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "decided_at",
+                    "type": "varchar(32)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "pending_booking_id",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": "STORED GENERATED"
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "booking_id",
+                    "non_unique": 1,
+                    "column_name": "booking_id",
+                    "position": 1
+                },
+                {
+                    "name": "decided_by",
+                    "non_unique": 1,
+                    "column_name": "decided_by",
+                    "position": 1
+                },
+                {
+                    "name": "one_pending_discount",
+                    "non_unique": 0,
+                    "column_name": "pending_booking_id",
+                    "position": 1
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "id",
+                    "position": 1
+                },
+                {
+                    "name": "requested_by",
+                    "non_unique": 1,
+                    "column_name": "requested_by",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": [
+                {
+                    "name": "discounts_ibfk_1",
+                    "column_name": "booking_id",
+                    "parent": "bookings",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "discounts_ibfk_2",
+                    "column_name": "requested_by",
+                    "parent": "users",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "discounts_ibfk_3",
+                    "column_name": "decided_by",
+                    "parent": "users",
+                    "parent_column": "id"
+                }
+            ]
+        },
+        "exceptions": {
+            "columns": [
+                {
+                    "name": "user_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "day",
+                    "type": "varchar(10)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "kind",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "reason",
+                    "type": "longtext",
+                    "nullable": "NO",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "user_id",
+                    "position": 1
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "day",
+                    "position": 2
+                }
+            ],
+            "foreign_keys": [
+                {
+                    "name": "exceptions_ibfk_1",
+                    "column_name": "user_id",
+                    "parent": "users",
+                    "parent_column": "id"
+                }
+            ]
+        },
+        "gift_vouchers": {
+            "columns": [
+                {
+                    "name": "id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": "auto_increment"
+                },
+                {
+                    "name": "request_key",
+                    "type": "varchar(80)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "branch_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "customer_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "customer",
+                    "type": "varchar(255)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "phone",
+                    "type": "varchar(80)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "code",
+                    "type": "varchar(64)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "amount",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "method",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "tendered",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "reference",
+                    "type": "varchar(255)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "cash_id",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "created_by",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "created_at",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "expires_on",
+                    "type": "varchar(10)",
+                    "nullable": "YES",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "cash_id",
+                    "non_unique": 1,
+                    "column_name": "cash_id",
+                    "position": 1
+                },
+                {
+                    "name": "code",
+                    "non_unique": 0,
+                    "column_name": "code",
+                    "position": 1
+                },
+                {
+                    "name": "created_by",
+                    "non_unique": 1,
+                    "column_name": "created_by",
+                    "position": 1
+                },
+                {
+                    "name": "gift_vouchers_branch_date",
+                    "non_unique": 1,
+                    "column_name": "branch_id",
+                    "position": 1
+                },
+                {
+                    "name": "gift_vouchers_branch_date",
+                    "non_unique": 1,
+                    "column_name": "created_at",
+                    "position": 2
+                },
+                {
+                    "name": "gift_vouchers_customer",
+                    "non_unique": 1,
+                    "column_name": "customer_id",
+                    "position": 1
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "id",
+                    "position": 1
+                },
+                {
+                    "name": "request_key",
+                    "non_unique": 0,
+                    "column_name": "request_key",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": [
+                {
+                    "name": "gift_vouchers_ibfk_1",
+                    "column_name": "branch_id",
+                    "parent": "branches",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "gift_vouchers_ibfk_2",
+                    "column_name": "customer_id",
+                    "parent": "customers",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "gift_vouchers_ibfk_3",
+                    "column_name": "cash_id",
+                    "parent": "cash",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "gift_vouchers_ibfk_4",
+                    "column_name": "created_by",
+                    "parent": "users",
+                    "parent_column": "id"
+                }
+            ]
+        },
+        "hrd_rates": {
+            "columns": [
+                {
+                    "name": "branch_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "effective_from",
+                    "type": "varchar(10)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "commission_basis_points",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "daily_allowance",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "updated_by",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "updated_at",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "branch_id",
+                    "position": 1
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "effective_from",
+                    "position": 2
+                },
+                {
+                    "name": "updated_by",
+                    "non_unique": 1,
+                    "column_name": "updated_by",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": [
+                {
+                    "name": "hrd_rates_ibfk_1",
+                    "column_name": "branch_id",
+                    "parent": "branches",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "hrd_rates_ibfk_2",
+                    "column_name": "updated_by",
+                    "parent": "users",
+                    "parent_column": "id"
+                }
+            ]
+        },
+        "hrd_therapist_commissions": {
+            "columns": [
+                {
+                    "name": "user_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "effective_from",
+                    "type": "varchar(10)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "commission_basis_points",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "updated_by",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "updated_at",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "user_id",
+                    "position": 1
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "effective_from",
+                    "position": 2
+                },
+                {
+                    "name": "updated_by",
+                    "non_unique": 1,
+                    "column_name": "updated_by",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": [
+                {
+                    "name": "hrd_therapist_commissions_ibfk_1",
+                    "column_name": "user_id",
+                    "parent": "users",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "hrd_therapist_commissions_ibfk_2",
+                    "column_name": "updated_by",
+                    "parent": "users",
+                    "parent_column": "id"
+                }
+            ]
+        },
+        "hrd_violations": {
+            "columns": [
+                {
+                    "name": "id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": "auto_increment"
+                },
+                {
+                    "name": "request_key",
+                    "type": "varchar(80)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "branch_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "employee_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "occurred_on",
+                    "type": "varchar(10)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "description",
+                    "type": "longtext",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "amount",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "created_by",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "created_at",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "created_by",
+                    "non_unique": 1,
+                    "column_name": "created_by",
+                    "position": 1
+                },
+                {
+                    "name": "employee_id",
+                    "non_unique": 1,
+                    "column_name": "employee_id",
+                    "position": 1
+                },
+                {
+                    "name": "hrd_violations_period",
+                    "non_unique": 1,
+                    "column_name": "branch_id",
+                    "position": 1
+                },
+                {
+                    "name": "hrd_violations_period",
+                    "non_unique": 1,
+                    "column_name": "occurred_on",
+                    "position": 2
+                },
+                {
+                    "name": "hrd_violations_period",
+                    "non_unique": 1,
+                    "column_name": "employee_id",
+                    "position": 3
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "id",
+                    "position": 1
+                },
+                {
+                    "name": "request_key",
+                    "non_unique": 0,
+                    "column_name": "request_key",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": [
+                {
+                    "name": "hrd_violations_ibfk_1",
+                    "column_name": "branch_id",
+                    "parent": "branches",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "hrd_violations_ibfk_2",
+                    "column_name": "employee_id",
+                    "parent": "users",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "hrd_violations_ibfk_3",
+                    "column_name": "created_by",
+                    "parent": "users",
+                    "parent_column": "id"
+                }
+            ]
+        },
+        "integration_credentials": {
+            "columns": [
+                {
+                    "name": "provider",
+                    "type": "varchar(64)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "encrypted",
+                    "type": "longblob",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "suffix",
+                    "type": "varchar(8)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "updated_at",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "provider",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": []
+        },
+        "inventory_items": {
+            "columns": [
+                {
+                    "name": "id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": "auto_increment"
+                },
+                {
+                    "name": "branch_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "name",
+                    "type": "varchar(160)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "unit",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "active",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "version",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "inventory_item_name",
+                    "non_unique": 0,
+                    "column_name": "branch_id",
+                    "position": 1
+                },
+                {
+                    "name": "inventory_item_name",
+                    "non_unique": 0,
+                    "column_name": "name",
+                    "position": 2
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "id",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": [
+                {
+                    "name": "inventory_items_ibfk_1",
+                    "column_name": "branch_id",
+                    "parent": "branches",
+                    "parent_column": "id"
+                }
+            ]
+        },
+        "inventory_movements": {
+            "columns": [
+                {
+                    "name": "id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": "auto_increment"
+                },
+                {
+                    "name": "request_key",
+                    "type": "varchar(80)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "payload_hash",
+                    "type": "char(64)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "branch_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "item_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "direction",
+                    "type": "varchar(8)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "quantity_milli",
+                    "type": "bigint(20)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "day",
+                    "type": "varchar(10)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "pic_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "pic_name",
+                    "type": "varchar(160)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "item_name",
+                    "type": "varchar(160)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "unit",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "note",
+                    "type": "longtext",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "created_by",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "created_at",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "created_by",
+                    "non_unique": 1,
+                    "column_name": "created_by",
+                    "position": 1
+                },
+                {
+                    "name": "inventory_branch_day",
+                    "non_unique": 1,
+                    "column_name": "branch_id",
+                    "position": 1
+                },
+                {
+                    "name": "inventory_branch_day",
+                    "non_unique": 1,
+                    "column_name": "day",
+                    "position": 2
+                },
+                {
+                    "name": "inventory_branch_day",
+                    "non_unique": 1,
+                    "column_name": "id",
+                    "position": 3
+                },
+                {
+                    "name": "inventory_item_day",
+                    "non_unique": 1,
+                    "column_name": "item_id",
+                    "position": 1
+                },
+                {
+                    "name": "inventory_item_day",
+                    "non_unique": 1,
+                    "column_name": "day",
+                    "position": 2
+                },
+                {
+                    "name": "inventory_item_day",
+                    "non_unique": 1,
+                    "column_name": "id",
+                    "position": 3
+                },
+                {
+                    "name": "pic_id",
+                    "non_unique": 1,
+                    "column_name": "pic_id",
+                    "position": 1
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "id",
+                    "position": 1
+                },
+                {
+                    "name": "request_key",
+                    "non_unique": 0,
+                    "column_name": "request_key",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": [
+                {
+                    "name": "inventory_movements_ibfk_1",
+                    "column_name": "branch_id",
+                    "parent": "branches",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "inventory_movements_ibfk_2",
+                    "column_name": "item_id",
+                    "parent": "inventory_items",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "inventory_movements_ibfk_3",
+                    "column_name": "pic_id",
+                    "parent": "users",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "inventory_movements_ibfk_4",
+                    "column_name": "created_by",
+                    "parent": "users",
+                    "parent_column": "id"
+                }
+            ]
+        },
+        "login_attempts": {
+            "columns": [
+                {
+                    "name": "key",
+                    "type": "varchar(255)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "count",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "since",
+                    "type": "double",
+                    "nullable": "NO",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "key",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": []
+        },
+        "movements": {
+            "columns": [
+                {
+                    "name": "id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": "auto_increment"
+                },
+                {
+                    "name": "cash_id",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "amount",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "reason",
+                    "type": "longtext",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "created_by",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "created_at",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "cash_id",
+                    "non_unique": 1,
+                    "column_name": "cash_id",
+                    "position": 1
+                },
+                {
+                    "name": "created_by",
+                    "non_unique": 1,
+                    "column_name": "created_by",
+                    "position": 1
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "id",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": [
+                {
+                    "name": "movements_ibfk_1",
+                    "column_name": "cash_id",
+                    "parent": "cash",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "movements_ibfk_2",
+                    "column_name": "created_by",
+                    "parent": "users",
+                    "parent_column": "id"
+                }
+            ]
+        },
+        "payments": {
+            "columns": [
+                {
+                    "name": "id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": "auto_increment"
+                },
+                {
+                    "name": "booking_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "method",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "amount",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "tendered",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "reference",
+                    "type": "varchar(255)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "cash_id",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "created_by",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "created_at",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "booking_id",
+                    "non_unique": 0,
+                    "column_name": "booking_id",
+                    "position": 1
+                },
+                {
+                    "name": "cash_id",
+                    "non_unique": 1,
+                    "column_name": "cash_id",
+                    "position": 1
+                },
+                {
+                    "name": "created_by",
+                    "non_unique": 1,
+                    "column_name": "created_by",
+                    "position": 1
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "id",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": [
+                {
+                    "name": "payments_ibfk_1",
+                    "column_name": "booking_id",
+                    "parent": "bookings",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "payments_ibfk_2",
+                    "column_name": "cash_id",
+                    "parent": "cash",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "payments_ibfk_3",
+                    "column_name": "created_by",
+                    "parent": "users",
+                    "parent_column": "id"
+                }
+            ]
+        },
+        "products": {
+            "columns": [
+                {
+                    "name": "id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": "auto_increment"
+                },
+                {
+                    "name": "name",
+                    "type": "varchar(255)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "price",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "active",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "version",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "deleted_at",
+                    "type": "varchar(32)",
+                    "nullable": "YES",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "name",
+                    "non_unique": 0,
+                    "column_name": "name",
+                    "position": 1
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "id",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": []
+        },
+        "role_permissions": {
+            "columns": [
+                {
+                    "name": "role",
+                    "type": "varchar(16)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "feature",
+                    "type": "varchar(64)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "level",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "role",
+                    "position": 1
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "feature",
+                    "position": 2
+                }
+            ],
+            "foreign_keys": []
+        },
+        "rooms": {
+            "columns": [
+                {
+                    "name": "id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": "auto_increment"
+                },
+                {
+                    "name": "branch_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "name",
+                    "type": "varchar(255)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "status",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "cleaned_at",
+                    "type": "varchar(32)",
+                    "nullable": "YES",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "branch_id",
+                    "non_unique": 0,
+                    "column_name": "branch_id",
+                    "position": 1
+                },
+                {
+                    "name": "branch_id",
+                    "non_unique": 0,
+                    "column_name": "name",
+                    "position": 2
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "id",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": [
+                {
+                    "name": "rooms_ibfk_1",
+                    "column_name": "branch_id",
+                    "parent": "branches",
+                    "parent_column": "id"
+                }
+            ]
+        },
+        "services": {
+            "columns": [
+                {
+                    "name": "id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": "auto_increment"
+                },
+                {
+                    "name": "name",
+                    "type": "varchar(255)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "duration",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "price",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "active",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "version",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "deleted_at",
+                    "type": "varchar(32)",
+                    "nullable": "YES",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "name",
+                    "non_unique": 0,
+                    "column_name": "name",
+                    "position": 1
+                },
+                {
+                    "name": "name",
+                    "non_unique": 0,
+                    "column_name": "duration",
+                    "position": 2
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "id",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": []
+        },
+        "skills": {
+            "columns": [
+                {
+                    "name": "user_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "service_name",
+                    "type": "varchar(255)",
+                    "nullable": "NO",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "user_id",
+                    "position": 1
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "service_name",
+                    "position": 2
+                }
+            ],
+            "foreign_keys": [
+                {
+                    "name": "skills_ibfk_1",
+                    "column_name": "user_id",
+                    "parent": "users",
+                    "parent_column": "id"
+                }
+            ]
+        },
+        "studio_drafts": {
+            "columns": [
+                {
+                    "name": "id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": "auto_increment"
+                },
+                {
+                    "name": "title",
+                    "type": "varchar(255)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "brief",
+                    "type": "longtext",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "platform",
+                    "type": "varchar(255)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "duration",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "tone",
+                    "type": "varchar(255)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "goal",
+                    "type": "longtext",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "sources",
+                    "type": "longtext",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "script",
+                    "type": "longtext",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "stage",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "revision",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "status",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "outputs",
+                    "type": "longtext",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "created_by",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "updated_at",
+                    "type": "varchar(32)",
+                    "nullable": "NO",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "id",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": []
+        },
+        "therapist_queue": {
+            "columns": [
+                {
+                    "name": "branch_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "day",
+                    "type": "varchar(10)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "revision",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "branch_id",
+                    "position": 1
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "day",
+                    "position": 2
+                }
+            ],
+            "foreign_keys": [
+                {
+                    "name": "therapist_queue_ibfk_1",
+                    "column_name": "branch_id",
+                    "parent": "branches",
+                    "parent_column": "id"
+                }
+            ]
+        },
+        "therapist_queue_order": {
+            "columns": [
+                {
+                    "name": "branch_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "day",
+                    "type": "varchar(10)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "user_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "position",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "branch_id",
+                    "non_unique": 0,
+                    "column_name": "branch_id",
+                    "position": 1
+                },
+                {
+                    "name": "branch_id",
+                    "non_unique": 0,
+                    "column_name": "day",
+                    "position": 2
+                },
+                {
+                    "name": "branch_id",
+                    "non_unique": 0,
+                    "column_name": "position",
+                    "position": 3
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "branch_id",
+                    "position": 1
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "day",
+                    "position": 2
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "user_id",
+                    "position": 3
+                },
+                {
+                    "name": "user_id",
+                    "non_unique": 1,
+                    "column_name": "user_id",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": [
+                {
+                    "name": "therapist_queue_order_ibfk_1",
+                    "column_name": "branch_id",
+                    "parent": "branches",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "therapist_queue_order_ibfk_2",
+                    "column_name": "user_id",
+                    "parent": "users",
+                    "parent_column": "id"
+                }
+            ]
+        },
+        "therapist_services": {
+            "columns": [
+                {
+                    "name": "user_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "service_id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "user_id",
+                    "position": 1
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "service_id",
+                    "position": 2
+                },
+                {
+                    "name": "service_id",
+                    "non_unique": 1,
+                    "column_name": "service_id",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": [
+                {
+                    "name": "therapist_services_ibfk_1",
+                    "column_name": "user_id",
+                    "parent": "users",
+                    "parent_column": "id"
+                },
+                {
+                    "name": "therapist_services_ibfk_2",
+                    "column_name": "service_id",
+                    "parent": "services",
+                    "parent_column": "id"
+                }
+            ]
+        },
+        "users": {
+            "columns": [
+                {
+                    "name": "id",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": "auto_increment"
+                },
+                {
+                    "name": "name",
+                    "type": "varchar(255)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "email",
+                    "type": "varchar(255)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "password",
+                    "type": "varchar(255)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "role",
+                    "type": "varchar(16)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "branch_id",
+                    "type": "int(11)",
+                    "nullable": "YES",
+                    "extra": ""
+                },
+                {
+                    "name": "active",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "version",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "off_day",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "shift_start",
+                    "type": "varchar(5)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "shift_end",
+                    "type": "varchar(5)",
+                    "nullable": "NO",
+                    "extra": ""
+                },
+                {
+                    "name": "skills_version",
+                    "type": "int(11)",
+                    "nullable": "NO",
+                    "extra": ""
+                }
+            ],
+            "indexes": [
+                {
+                    "name": "branch_id",
+                    "non_unique": 1,
+                    "column_name": "branch_id",
+                    "position": 1
+                },
+                {
+                    "name": "email",
+                    "non_unique": 0,
+                    "column_name": "email",
+                    "position": 1
+                },
+                {
+                    "name": "PRIMARY",
+                    "non_unique": 0,
+                    "column_name": "id",
+                    "position": 1
+                }
+            ],
+            "foreign_keys": [
+                {
+                    "name": "users_ibfk_1",
+                    "column_name": "branch_id",
+                    "parent": "branches",
+                    "parent_column": "id"
+                }
+            ]
+        }
+    }
+}

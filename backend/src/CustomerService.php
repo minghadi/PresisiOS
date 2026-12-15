@@ -56,7 +56,7 @@ class CustomerService
         $this->operations->allow('customers', $request->isMethod('GET') ? 1 : 2);
         if ($path === 'customers') {
             if ($request->isMethod('GET')) {
-                $branch = $this->operations->branch((int) $request->query->get('branch', $this->operations->user['branch_id'] ?: 1));
+                $branch = $this->operations->branch((int) $request->query->get('branch', $this->operations->defaultBranch()));
                 $q = trim($request->query->get('q', ''));
                 Database::check(mb_strlen($q) <= 160, 'Pencarian maksimal 160 karakter.');
                 $name = self::nameKey($q);

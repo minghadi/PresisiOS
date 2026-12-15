@@ -2,6 +2,34 @@
 
 Kamalaya Operations — Symfony + React / Next.js.
 
+ER diagram terbaru tersedia dalam [file JPG](docs/er-diagram/Kamalaya-ER-Diagram-2026-12-15.jpg), mencakup 35 tabel, 246 kolom, 54 foreign key, dan satu relasi aplikasi. [Metadata struktur](docs/er-diagram/Kamalaya-ER-Schema-2026-12-15.json) menyertakan tipe, nullability, indeks, serta relasi tanpa isi record atau kredensial koneksi.
+
+## Tambah dan hapus cabang permanen — 15 Desember 2026
+
+**Settings → Cabang** menyediakan **Tambah cabang** untuk Owner, dengan nama unik dan logo opsional. Cabang baru langsung tersedia pada pemilih cabang, menggunakan zona WIB serta harga awal katalog bersama; harga penawaran cabang dapat disesuaikan melalui Produk / Jasa.
+
+**Hapus cabang** membuka dialog yang menyebut nama cabang dan mewajibkan ketikan persis **HAPUS** (huruf kapital, tanpa spasi tambahan). Tombol tetap nonaktif sebelum cocok, dan server memeriksa konfirmasi, izin Kelola Cabang, batas cabang akun, serta versi data sebelum menyimpan. Cabang aktif terakhir, cabang dengan staf non-Owner aktif, reservasi menunggu/berlangsung, atau kas terbuka tidak dapat dihapus. Pindahkan/nonaktifkan staf dan selesaikan operasional tersebut terlebih dahulu.
+
+Dialog menegaskan bahwa penghapusan tidak dapat dibatalkan. Permintaan baru menyertakan `permanent: true`; permintaan dari tab versi lama yang masih menjanjikan arsip ditolak dengan pesan untuk memuat ulang. Revisi cabang baru menggunakan generasi baru agar formulir lama tidak dapat menghapus cabang pengganti bila SQLite menggunakan ulang ID.
+
+Penghapusan bersifat **permanen**: baris cabang, tarif cabang, logo, customer, catatan profil/kunjungan beserta log, reservasi, pembayaran, voucher, diskon lama, kas dan mutasinya, Inventory, StaffComm, giliran, serta staf non-Owner yang masih ditempatkan pada cabang ikut dihapus. Data staf mencakup akun, kompetensi, kehadiran, pengecualian jadwal, komisi personal, dan percobaan login. Tidak ada daftar arsip atau pemulihan; endpoint pemulihan lama mengembalikan 410. Nama cabang yang telah dihapus boleh digunakan kembali. Bila cabang terpilih dihapus, dashboard berpindah ke cabang aktif lain dan login ulang memakai cabang aktif yang tersedia.
+
+Katalog bersama, akun Owner, pengaturan akses, dan data cabang lain dipertahankan. Jika staf yang akan dihapus masih menjadi referensi data cabang lain atau konten bersama, penghapusan ditolak; pindahkan staf tersebut ke cabang lain terlebih dahulu. Audit umum hanya menyimpan pelaku, waktu, dan ID cabang yang dihapus, tanpa isi data cabang. Seluruh penghapusan berada dalam satu transaksi dengan foreign key tetap aktif; kegagalan apa pun membatalkan seluruh perubahan. Trigger catatan hanya mengizinkan penghapusan log milik cabang yang sedang dihapus dalam transaksi tersebut; catatan cabang lain tetap dilindungi. `branches.deleted_at` dipakai sebagai penanda sementara `purging:` dalam transaksi, bukan arsip.
+
+Migrasi trigger tidak menghapus data operasional. Backup privat dan perbandingan seluruh 35 tabel membuktikan 554 baris operasional tetap sama; tidak ada arsip cabang di database operasional saat perubahan ini. Pengujian permanen mencakup 80 pemeriksaan SQLite, 79 MySQL, 55 pemeriksaan transfer/backup/pemulihan MySQL, 27 pemeriksaan impor price list, 21 assertion migrasi SQLite lama, lint PHP, dan build produksi. Fixture memuat histori transaksi, catatan, kas, staf, Inventory, komisi, dan logo; kegagalan pada langkah terakhir serta referensi lintas cabang diuji agar seluruh data kembali utuh. Penghapusan biasa terhadap log catatan tetap ditolak database.
+
+Suite API MySQL lulus 977 pemeriksaan, atau 982 termasuk proxy Next.js. Browser pada database terpisah memeriksa peringatan permanen, tombol nonaktif untuk `hapus`, tombol aktif untuk `HAPUS`, tidak adanya fitur pemulihan, serta pembatalan yang mempertahankan cabang. Tombol hapus permanen tidak dieksekusi melalui browser; eksekusi beserta penghapusan semua dependensi diuji melalui unit/API pada database terpisah. Tidak ada error console dan database uji dibersihkan setelah selesai.
+
+## Harga dan logo per cabang — 15 Desember 2026
+
+Pilih cabang pada pemilih di bagian atas, lalu buka **Produk / Jasa** untuk mengatur harga dan status penawaran cabang tersebut. Harga produk dan jasa, status aktif, serta penghapusan penawaran berlaku hanya pada cabang yang dipilih. Nama dan durasi tetap merupakan identitas bersama agar assignment terapis tidak berubah; hanya Owner yang dapat mengubah identitas bersama tersebut. Item baru awalnya aktif hanya di cabang pembuatnya; cabang lain dapat mengaktifkan dan menetapkan harganya sendiri. Reservasi baru mengambil harga cabang dari server, sedangkan harga transaksi yang sudah tercatat tetap dipertahankan.
+
+**Settings → Cabang → Edit cabang** menyediakan nama, upload, pratinjau, penggantian, dan pengembalian logo default. Logo di kiri atas otomatis mengikuti cabang aktif. Format PNG/JPG/WebP, maksimal 2 MB, 4096 piksel per sisi, dan 8 megapiksel. Pengubahan nama/logo memerlukan izin Kelola Cabang, mengikuti batas cabang akun, menggunakan revisi untuk mencegah penimpaan perubahan, dan dicatat dalam audit. Gambar disimpan bersama database serta ikut dalam backup; isi gambar tidak dimasukkan ke respons state atau audit.
+
+Migrasi otomatis menambah `branches.logo_data`, `branches.version`, `branch_service_prices`, `branch_product_prices`, dan `branch_logo_chunks` (total 35 tabel). Harga sebelumnya menjadi harga awal setiap cabang sampai cabang menetapkan harga sendiri. Backup privat dibuat sebelum migrasi; perbandingan membuktikan 32 tabel lama dan seluruh 552 barisnya tetap sama, termasuk 51 varian jasa per cabang. Logo lama menjadi default sampai logo cabang diunggah.
+
+Validasi: 41 pemeriksaan harga/logo pada SQLite dan MySQL, 54 pemeriksaan transfer serta backup/pemulihan MySQL, 27 pemeriksaan impor price list, 929 pemeriksaan HTTP MySQL (934 termasuk proxy Next.js), lint PHP, dan build produksi lulus. Browser pada database terpisah memverifikasi jasa yang sama berharga Rp133.000 dan Rp145.000 di dua cabang, upload PNG 1,8 MB/JPG, dan pergantian dua logo berbeda di sidebar tanpa error console. PostgreSQL memiliki skema dan fixture yang disesuaikan, namun server PostgreSQL tidak diuji pada perubahan ini.
+
 ## Diskon pembayaran dan Gift Voucher
 
 Menu, pengajuan, dan keputusan Persetujuan Diskon dihapus. Pada POS kasir → Catat pembayaran, kasir memasukkan nominal Diskon (Rp) secara langsung. Harga layanan, total setelah diskon, dan kembalian ditampilkan sebelum penyimpanan. Diskon dibatasi dari nol sampai harga transaksi, disimpan dalam transaksi database yang sama dengan pembayaran, dan dicatat bersama pelaku serta nilai sebelum/sesudah. Pembayaran gagal tidak mengubah diskon. Pembayaran yang sudah lunas tidak dapat diberi diskon baru. Data persetujuan lama tetap dipertahankan sebagai arsip dan tidak menghalangi pembayaran.
@@ -52,7 +80,7 @@ Jika Node bawaan komputer masih versi 16, gunakan `install.ps1 -NodePath 'C:\pat
 | `backend/src/DatabaseConnection.php` | Konfigurasi koneksi SQLite, MySQL/MariaDB, dan PostgreSQL dari environment server |
 | `backend/src/MySqlTransfer.php` | Migrasi SQLite ke MySQL, verifikasi seluruh kolom, dan backup SQL konsisten |
 | `backend/schema.mysql.sql` | Struktur MySQL/MariaDB, foreign key, indeks unik bersyarat, dan trigger log catatan |
-| `backend/schema.sql` | Struktur 32 tabel SQLite, termasuk riwayat komisi per terapis, Gift Voucher, Customer, catatan, dan StaffComm |
+| `backend/schema.sql` | Struktur 35 tabel SQLite, termasuk harga/logo cabang, riwayat komisi per terapis, Gift Voucher, Customer, catatan, dan StaffComm |
 | `frontend/app/` | Komponen React, halaman Next.js, Route Handler API, dan tema Kamalaya |
 
 ## Migrasi data dan akun
@@ -219,9 +247,9 @@ Catat Kehadiran hanya memuat terapis aktif dan API juga menolak role lain. Pengu
 
 Menu Jadwal Saya beserta izin dan data pribadinya telah dihapus. Pengaturan jadwal tim tetap melalui Jadwal & tim.
 
-Produk / Jasa menjadi menu utama pengganti pengaturan tarif. Mendukung tambah, edit, hapus, pencarian nama, filter jenis, harga, status aktif, dan durasi jasa 30/60/90/120 menit. Produk tidak memerlukan durasi atau terapis. Katalog berlaku bersama untuk semua cabang. Hak akses menggunakan izin catalog yang sudah ada, sehingga pengaturan role sebelumnya tetap berlaku. Penjualan produk fisik dan stok tidak ditambahkan dalam perubahan katalog ini.
+Produk / Jasa menjadi menu utama pengganti pengaturan tarif. Mendukung tambah, edit, hapus, pencarian nama, filter jenis, harga, status aktif, dan durasi jasa 30/60/90/120 menit. Produk tidak memerlukan durasi atau terapis. Identitas item digunakan bersama, sedangkan harga dan penawarannya diatur per cabang melalui pemilih cabang di bagian atas. Hak akses menggunakan izin catalog yang sudah ada, sehingga pengaturan role sebelumnya tetap berlaku. Penjualan produk fisik dan stok tidak ditambahkan dalam perubahan katalog ini.
 
-Penghapusan mengarsipkan item agar tidak dapat dipakai untuk reservasi baru. Booking lama menyimpan nama, durasi, dan harga saat dibuat. Assignment memakai ID jasa yang stabil, sehingga penggantian nama tidak menghilangkan kompetensi. Nama dan durasi yang sudah tercatat pada arsip tetap dilindungi dari duplikasi.
+Penghapusan mengarsipkan penawaran pada cabang terpilih agar tidak dapat dipakai untuk reservasi baru di cabang tersebut. Booking lama menyimpan nama, durasi, dan harga saat dibuat. Assignment memakai ID jasa yang stabil, sehingga penggantian nama tidak menghilangkan kompetensi. Nama dan durasi yang sudah tercatat pada arsip tetap dilindungi dari duplikasi.
 
 Jadwal & tim → Assignment jasa terapis menampilkan setiap terapis aktif dan daftar jasa per durasi. Tombol Atur jasa mengubah kompetensi tanpa membuka profil pengguna atau komisi. Form pengguna juga memakai daftar jasa dinamis. Reservasi menyaring pilihan terapis berdasarkan jasa/durasi; server memeriksa kembali kompetensi, shift, kapasitas, dan bentrok. Penghapusan assignment ditolak bila akan membuat reservasi aktif kehilangan kapasitas kompeten. Perubahan menggunakan revisi dan audit.
 

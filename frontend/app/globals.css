@@ -3158,6 +3158,11 @@ dialog textarea {
 }
 
 /* Inventory and editable reservation clocks */
+.branch-settings-list{display:grid;gap:16px}.branch-settings-row{display:flex;gap:20px;align-items:center;border-bottom:1px solid var(--border);padding:12px 0 24px}.branch-settings-row:last-child{border-bottom:0}
+.branch-settings-row>img,.branch-logo-preview img{object-fit:contain;background:#fff;border:1px solid var(--border);border-radius:8px;padding:6px}
+.branch-settings-row>div{flex:1;display:grid;gap:5px}.branch-settings-row strong{font-size:16px}.branch-logo-preview{display:flex;justify-content:center;padding:16px;background:#f7f3eb;border-radius:8px}
+.branch-settings-row>.branch-settings-actions{flex:0 0 auto;display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:500px){.branch-settings-row{gap:12px;flex-wrap:wrap}.branch-settings-row>img{width:64px;height:64px}.branch-settings-row>button{margin-left:76px}}
 .inventory-item-row{cursor:pointer}.inventory-item-row:hover{background:#f3ede2}
 .inventory-item-link{display:grid;gap:4px;text-align:left;border:0;background:transparent;padding:0;min-height:0;width:100%;white-space:normal;color:#3d2c21}
 .inventory-item-link:hover{background:transparent;color:#754108}.inventory-item-link small{font-weight:400;color:#754108;font-size:11px}

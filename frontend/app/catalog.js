@@ -9,7 +9,7 @@ const money = (value) =>
     maximumFractionDigits: 0,
   }).format(value || 0);
 
-export default function Catalog({ api, editable, open, close, changed }) {
+export default function Catalog({ api, branch, branchName, owner, editable, open, close, changed }) {
   const [items, setItems] = useState(null);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
@@ -18,7 +18,8 @@ export default function Catalog({ api, editable, open, close, changed }) {
   const [notice, setNotice] = useState("");
   useEffect(() => {
     const controller = new AbortController();
-    api("catalog", undefined, controller.signal)
+    setItems(null);
+    api(`catalog?branch=${branch}`, undefined, controller.signal)
       .then((result) => {
         setItems(result.items);
         setError("");
@@ -27,7 +28,7 @@ export default function Catalog({ api, editable, open, close, changed }) {
         if (e.name !== "AbortError") setError(e.message);
       });
     return () => controller.abort();
-  }, [api, revision]);
+  }, [api, branch, revision]);
   function saved() {
     close();
     setRevision((v) => v + 1);
@@ -38,14 +39,14 @@ export default function Catalog({ api, editable, open, close, changed }) {
     open({
       title: item ? "Edit Produk / Jasa" : "Tambah Produk / Jasa",
       content: (
-        <CatalogForm item={item} api={api} saved={saved} cancel={close} />
+        <CatalogForm item={item} branch={branch} branchName={branchName} owner={owner} api={api} saved={saved} cancel={close} />
       ),
     });
   }
   function remove(item) {
     open({
       title: "Hapus item katalog",
-      description: `Hapus ${item.name}${item.duration ? ` · ${item.duration} menit` : ""} dari penawaran? Riwayat transaksi tetap tersimpan.`,
+      description: `Hapus ${item.name}${item.duration ? ` · ${item.duration} menit` : ""} dari penawaran ${branchName}? Riwayat transaksi tetap tersimpan.`,
       fields: [],
       label: "Hapus item",
       action: async () => {
@@ -54,6 +55,8 @@ export default function Catalog({ api, editable, open, close, changed }) {
           kind: item.kind,
           id: item.id,
           version: item.version,
+          price_version: item.price_version,
+          branch_id: branch,
         });
         saved();
       },
@@ -73,8 +76,7 @@ export default function Catalog({ api, editable, open, close, changed }) {
           <div>
             <h2>Produk / Jasa</h2>
             <small>
-              Katalog bersama untuk seluruh cabang. Jasa dapat dikerjakan oleh
-              terapis sesuai assignment.
+              Harga dan status penawaran untuk {branchName}. Pilih cabang di bagian atas untuk mengatur daftar harga cabang lain.
             </small>
           </div>
           {editable && (
@@ -188,7 +190,7 @@ export default function Catalog({ api, editable, open, close, changed }) {
   );
 }
 
-function CatalogForm({ item, api, saved, cancel }) {
+function CatalogForm({ item, branch, branchName, owner, api, saved, cancel }) {
   const [kind, setKind] = useState(item?.kind || "service");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -204,6 +206,8 @@ function CatalogForm({ item, api, saved, cancel }) {
         kind,
         id: item?.id,
         version: item?.version,
+        price_version: item?.price_version,
+        branch_id: branch,
         name: values.name,
         price: Number(values.price),
         duration: kind === "service" ? Number(values.duration) : null,
@@ -218,6 +222,7 @@ function CatalogForm({ item, api, saved, cancel }) {
   }
   return (
     <form className="form-stack" onSubmit={submit}>
+      <p className="hint">Harga dan status penawaran berlaku untuk <strong>{branchName}</strong>.</p>
       <label>
         Jenis
         <select
@@ -236,18 +241,20 @@ function CatalogForm({ item, api, saved, cancel }) {
           required
           maxLength={120}
           defaultValue={item?.name || ""}
+          readOnly={Boolean(item) && !owner}
         />
       </label>
       {kind === "service" && (
         <label>
           Durasi jasa
-          <select name="duration" defaultValue={item?.duration || 60}>
+          <select name="duration" defaultValue={item?.duration || 60} disabled={Boolean(item) && !owner}>
             {[30, 60, 90, 120].map((value) => (
               <option key={value} value={value}>
                 {value} menit
               </option>
             ))}
           </select>
+          {item && !owner && <input type="hidden" name="duration" value={item.duration}/>}
         </label>
       )}
       <label>
@@ -269,6 +276,9 @@ function CatalogForm({ item, api, saved, cancel }) {
           <option value="0">Nonaktif</option>
         </select>
       </label>
+      <p className="hint">
+        Nama dan durasi merupakan identitas item bersama. Perubahan nama/durasi hanya oleh Owner dan berlaku di seluruh cabang. Harga, status, dan penghapusan penawaran hanya berlaku di cabang ini.
+      </p>
       <p className="hint">
         {kind === "service"
           ? "Atur terapis yang mengerjakan jasa ini melalui Jadwal & tim → Assignment jasa terapis."

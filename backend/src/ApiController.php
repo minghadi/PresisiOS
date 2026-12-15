@@ -19,7 +19,8 @@ class ApiController
             }
             $this->operations->user = $user;
             if (!$request->isMethod('GET')) {
-                Database::check(strlen($request->getContent()) <= 64000, 'Data formulir terlalu besar.', 413);
+                $limit = preg_match('#^branches(?:/\d+)?$#',$path) ? 3000000 : 64000;
+                Database::check(strlen($request->getContent()) <= $limit, 'Data formulir terlalu besar.', 413);
                 Database::check($session->has('csrf') && hash_equals($session->get('csrf'), $request->headers->get('X-CSRF-Token', '')), 'Sesi formulir berakhir. Muat ulang halaman.', 403);
                 $origin = $request->headers->get('Origin');
                 $frontend = $_ENV['FRONTEND_ORIGIN'] ?? getenv('FRONTEND_ORIGIN') ?: 'http://127.0.0.1:4180';
@@ -37,6 +38,8 @@ class ApiController
             }
             if ($path === 'inventory' || str_starts_with($path,'inventory/')) {
                 $result = (new InventoryService($this->db,$this->operations))->dispatch($request,$path,$payload);
+            } elseif ($path === 'branches' || str_starts_with($path,'branches/')) {
+                $result = (new BranchService($this->db,$this->operations))->dispatch($request,$path,$payload);
             } elseif ($path === 'catalog') {
                 $result = $this->catalog->dispatch($request, $payload);
             } elseif ($path === 'customers' || str_starts_with($path, 'customers/')) {

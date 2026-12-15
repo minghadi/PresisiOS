@@ -8,6 +8,7 @@ import Customers, { CustomerPicker } from "./customers";
 import UserForm from "./user-form";
 import AccessSettings from "./access-settings";
 import Catalog from "./catalog";
+import BranchSettings from "./branch-settings";
 import Inventory from "./inventory";
 import BookingTimes, { formatClockInput } from "./booking-times";
 import TherapistQueue from "./therapist-queue";
@@ -307,7 +308,7 @@ export default function Dashboard() {
         csrf.current = result.csrf;
         setAuth(result);
         setDay(result.today);
-        setBranch(result.user?.branch_id || 1);
+        setBranch(result.active_branch_id || result.user?.branch_id || 1);
         const permitted = (id) =>
           id === "settings"
             ? settingsPages.some(([feature]) => result.permissions?.[feature])
@@ -339,6 +340,7 @@ export default function Dashboard() {
     api(`state?branch=${branch}&day=${day}`, undefined, controller.signal)
       .then((result) => {
         setData(result);
+        if(result.branch_id) setBranch(result.branch_id);
         setError("");
       })
       .catch((e) => {
@@ -363,6 +365,7 @@ export default function Dashboard() {
         );
         if (!controller.signal.aborted) {
           setData(result);
+          if(result.branch_id) setBranch(result.branch_id);
           setLiveError("");
           setError("");
         }
@@ -1568,7 +1571,11 @@ export default function Dashboard() {
       case "catalog":
         return (
           <Catalog
+            key={branch}
             api={api}
+            branch={branch}
+            branchName={data.branches.find((item)=>item.id===branch)?.name}
+            owner={own}
             editable={can("catalog", 2)}
             open={setModal}
             close={() => setModal(null)}
@@ -1593,30 +1600,7 @@ export default function Dashboard() {
           </Panel>
         );
       case "branches":
-        return (
-          <Panel title="Cabang">
-            {data.branches.map((b) => (
-              <div className="summary-row" key={b.id}>
-                <span>
-                  {b.name} · {b.timezone}
-                </span>
-                <button
-                  disabled={!can("branches", 2)}
-                  onClick={() =>
-                    form(
-                      "Ubah nama cabang",
-                      [field("Nama cabang", "name", "text", b.name)],
-                      (p) =>
-                        mutate("master", { ...p, kind: "branch", id: b.id }),
-                    )
-                  }
-                >
-                  Ubah nama
-                </button>
-              </div>
-            ))}
-          </Panel>
-        );
+        return <BranchSettings branches={data.branches} owner={own} editable={can("branches",2)} api={api} open={setModal} close={()=>setModal(null)} changed={(message)=>{setRefresh(value=>value+1);setNotice(message);}}/>;
       case "backup":
         return (
           <Panel title="Data & pemulihan">
@@ -1754,8 +1738,9 @@ export default function Dashboard() {
         <aside className="sidebar">
           <div className="brand">
             <img
-              src="/logo.png"
-              alt="Kamalaya Family Reflexology"
+              src={data?.branches.find((item)=>item.id===branch)?.logo_url || "/logo.png"}
+              alt={`Logo ${data?.branches.find((item)=>item.id===branch)?.name || "Kamalaya Family Reflexology"}`}
+              onError={(event)=>{if(!event.currentTarget.src.endsWith("/logo.png"))event.currentTarget.src="/logo.png";}}
               width="120"
               height="120"
             />

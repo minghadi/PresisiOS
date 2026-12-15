@@ -4,9 +4,12 @@ CREATE TABLE IF NOT EXISTS access_revision(id INTEGER PRIMARY KEY CHECK(id=1),re
 INSERT OR IGNORE INTO access_revision(id) VALUES(1);
 CREATE TABLE IF NOT EXISTS application_migrations(name TEXT PRIMARY KEY,applied_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY,name TEXT NOT NULL UNIQUE,price INTEGER NOT NULL CHECK(price>0),active INTEGER NOT NULL DEFAULT 1,version INTEGER NOT NULL DEFAULT 1,deleted_at TEXT);
-CREATE TABLE IF NOT EXISTS branches(id INTEGER PRIMARY KEY, name TEXT NOT NULL, timezone TEXT NOT NULL DEFAULT 'Asia/Jakarta');
+CREATE TABLE IF NOT EXISTS branches(id INTEGER PRIMARY KEY, name TEXT NOT NULL, timezone TEXT NOT NULL DEFAULT 'Asia/Jakarta',logo_data TEXT,version INTEGER NOT NULL DEFAULT 1,deleted_at TEXT);
+CREATE TABLE IF NOT EXISTS branch_logo_chunks(branch_id INTEGER NOT NULL REFERENCES branches,part INTEGER NOT NULL,chunk_data BLOB NOT NULL,PRIMARY KEY(branch_id,part));
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, password TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('owner','manager','kasir','terapis','ob')), branch_id INTEGER REFERENCES branches, active INTEGER NOT NULL DEFAULT 1, version INTEGER NOT NULL DEFAULT 1, off_day INTEGER NOT NULL DEFAULT 6, shift_start TEXT NOT NULL DEFAULT '11:00', shift_end TEXT NOT NULL DEFAULT '20:00');
 CREATE TABLE IF NOT EXISTS services(id INTEGER PRIMARY KEY, name TEXT NOT NULL, duration INTEGER NOT NULL CHECK(duration IN (30,60,90,120)), price INTEGER, active INTEGER NOT NULL DEFAULT 1, UNIQUE(name,duration));
+CREATE TABLE IF NOT EXISTS branch_service_prices(branch_id INTEGER NOT NULL REFERENCES branches,service_id INTEGER NOT NULL REFERENCES services,price INTEGER CHECK(price>0),active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),version INTEGER NOT NULL DEFAULT 1,deleted_at TEXT,PRIMARY KEY(branch_id,service_id));
+CREATE TABLE IF NOT EXISTS branch_product_prices(branch_id INTEGER NOT NULL REFERENCES branches,product_id INTEGER NOT NULL REFERENCES products,price INTEGER CHECK(price>0),active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),version INTEGER NOT NULL DEFAULT 1,deleted_at TEXT,PRIMARY KEY(branch_id,product_id));
 CREATE TABLE IF NOT EXISTS skills(user_id INTEGER REFERENCES users, service_name TEXT NOT NULL, PRIMARY KEY(user_id,service_name));
 CREATE TABLE IF NOT EXISTS therapist_services(user_id INTEGER NOT NULL REFERENCES users,service_id INTEGER NOT NULL REFERENCES services,PRIMARY KEY(user_id,service_id));
 CREATE TABLE IF NOT EXISTS therapist_queue(branch_id INTEGER NOT NULL REFERENCES branches,day TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(branch_id,day));
@@ -96,7 +99,7 @@ CREATE TABLE IF NOT EXISTS customer_note_changes(
 CREATE UNIQUE INDEX IF NOT EXISTS customer_profile_note_revision ON customer_note_changes(customer_id,revision) WHERE booking_id IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS customer_visit_note_revision ON customer_note_changes(booking_id,revision) WHERE booking_id IS NOT NULL;
 CREATE TRIGGER IF NOT EXISTS customer_notes_no_update BEFORE UPDATE ON customer_note_changes BEGIN SELECT RAISE(ABORT,'Log catatan tidak dapat diubah'); END;
-CREATE TRIGGER IF NOT EXISTS customer_notes_no_delete BEFORE DELETE ON customer_note_changes BEGIN SELECT RAISE(ABORT,'Log catatan tidak dapat dihapus'); END;
+CREATE TRIGGER IF NOT EXISTS customer_notes_no_delete BEFORE DELETE ON customer_note_changes WHEN NOT EXISTS(SELECT 1 FROM customers c JOIN branches b ON b.id=c.branch_id WHERE c.id=OLD.customer_id AND b.deleted_at LIKE 'purging:%') BEGIN SELECT RAISE(ABORT,'Log catatan tidak dapat dihapus'); END;
 
 CREATE TABLE IF NOT EXISTS inventory_items(id INTEGER PRIMARY KEY,branch_id INTEGER NOT NULL REFERENCES branches,name TEXT NOT NULL,unit TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,version INTEGER NOT NULL DEFAULT 1,UNIQUE(branch_id,name));
 CREATE TABLE IF NOT EXISTS inventory_movements(id INTEGER PRIMARY KEY,request_key TEXT NOT NULL UNIQUE,payload_hash TEXT NOT NULL,branch_id INTEGER NOT NULL REFERENCES branches,item_id INTEGER NOT NULL REFERENCES inventory_items,direction TEXT NOT NULL CHECK(direction IN ('in','out')),quantity_milli INTEGER NOT NULL CHECK(quantity_milli>0),day TEXT NOT NULL,pic_id INTEGER NOT NULL REFERENCES users,pic_name TEXT NOT NULL,item_name TEXT NOT NULL,unit TEXT NOT NULL,note TEXT NOT NULL DEFAULT '',created_by INTEGER NOT NULL REFERENCES users,created_at TEXT NOT NULL);

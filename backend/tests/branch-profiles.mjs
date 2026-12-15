@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+export async function verifyBranchProfiles({owner,kasir,manager,client}) {
+  const a=(await owner('catalog?branch=1')).items.find(item=>item.kind==='service' && item.id===2);
+  const b=(await owner('catalog?branch=2')).items.find(item=>item.kind==='service' && item.id===2);
+  await owner('catalog',{...a,action:'edit',branch_id:1,price:a.price+1000,active:true});
+  assert.equal((await owner('catalog?branch=2')).items.find(item=>item.kind==='service' && item.id===2).price,b.price);
+  await owner('catalog',{...(await owner('catalog?branch=1')).items.find(item=>item.kind==='service' && item.id===2),action:'edit',branch_id:1,price:a.price,active:true});
+  await kasir('catalog?branch=2',undefined,403);
+  const product=await owner('catalog',{action:'create',branch_id:1,kind:'product',name:'Produk harga cabang',price:12000,active:true});
+  let pa=(await owner('catalog?branch=1')).items.find(item=>item.kind==='product' && item.id===product.id);
+  let pb=(await owner('catalog?branch=2')).items.find(item=>item.kind==='product' && item.id===product.id);
+  assert.equal(pb.active,0);
+  await owner('catalog',{...pb,action:'edit',branch_id:2,price:19000,active:true});
+  assert.equal((await owner('catalog?branch=1')).items.find(item=>item.kind==='product' && item.id===product.id).price,12000);
+  await owner('catalog',{...pa,action:'delete',branch_id:1});
+  pb=(await owner('catalog?branch=2')).items.find(item=>item.kind==='product' && item.id===product.id);
+  assert.equal(pb.price,19000);await owner('catalog',{...pb,action:'delete',branch_id:2});
+  const before=(await owner('branches')).branches;
+  const image=readFileSync(new URL('../../frontend/public/voucher-spa-background.png',import.meta.url));
+  assert.ok(image.length>64000 && image.length<2097152);
+  const uri=`data:image/png;base64,${image.toString('base64')}`;
+  const first=(await owner('branches/1',{name:before[0].name,version:before[0].version,logo_data:uri})).branch;
+  assert.ok(first.has_logo);assert.equal(first.version,before[0].version+1);
+  await owner('branches/1',{name:before[0].name,version:before[0].version,logo_data:null},409);
+  await client()('branches/1/logo',undefined,401);
+  await kasir('branches/1/logo');assert.equal(kasir.lastHeaders['content-type'],'image/png');
+  await kasir('branches/2/logo',undefined,403);
+  await kasir('branches/1',{name:first.name,version:first.version,logo_data:null},403);
+  await manager('branches/1',{name:first.name,version:first.version,logo_data:null},403);
+  await owner('branches/1',{name:first.name,version:first.version,logo_data:'data:image/svg+xml;base64,PHN2Zy8+'},400);
+  await owner('branches/1',{name:first.name,version:first.version,logo_data:'data:image/png;base64,'+Buffer.alloc(2097153).toString('base64')},400);
+  await owner('branches/1',{name:first.name,version:first.version,logo_data:'x'.repeat(3000001)},413);
+  const state=await owner('state?branch=1');assert.ok(!JSON.stringify(state).includes('data:image/'));
+  assert.equal(state.branches.find(branch=>branch.id===2).has_logo,before[1].has_logo);
+  await owner('branches/1',{name:first.name,version:first.version,logo_data:null});
+  assert.equal((await owner('branches')).branches.find(branch=>branch.id===1).has_logo,false);
+  await kasir('branches',{name:'Forbidden new branch'},403);
+  await manager('branches',{name:'Forbidden new branch'},403);
+  await owner('branches',{name:'Invalid branch image',logo_data:'data:image/png;base64,ZmFrZQ=='},400);
+  const created=(await owner('branches',{name:'Cabang lifecycle test',logo_data:uri})).branch;
+  assert.ok(created.has_logo);assert.equal(created.timezone,'Asia/Jakarta');
+  await owner('branches',{name:' cabang LIFECYCLE test '},409);
+  await owner(`branches/${created.id}/delete`,{version:created.version,confirmation:'HAPUS'},409);
+  for(const confirmation of ['', 'hapus', 'Hapus', ' HAPUS', 'HAPUS ', null]) {
+    await owner(`branches/${created.id}/delete`,{version:created.version,confirmation,permanent:true},400);
+  }
+  await kasir(`branches/${created.id}/delete`,{version:created.version,confirmation:'HAPUS',permanent:true},403);
+  await owner(`branches/${created.id}/delete`,{version:0,confirmation:'HAPUS',permanent:true},409);
+  assert.equal((await owner('branches')).branches.find(branch=>branch.id===created.id).version,created.version);
+  await owner(`branches/${created.id}/delete`,{version:created.version,confirmation:'HAPUS',permanent:true});
+  let listing=await owner('branches');
+  assert.ok(!listing.branches.some(branch=>branch.id===created.id));
+  assert.equal(listing.archived_branches,undefined);
+  assert.equal((await owner(`state?branch=${created.id}`)).branch_id,1);
+  await owner(`catalog?branch=${created.id}`,undefined,404);
+  await owner(`branches/${created.id}/logo`,undefined,404);
+  await owner(`branches/${created.id}/restore`,{version:created.version},410);
+  await owner(`branches/${created.id}/delete`,{version:created.version,confirmation:'HAPUS',permanent:true},404);
+  const fresh=(await owner('branches',{name:'Cabang lifecycle test'})).branch;
+  assert.equal(fresh.has_logo,false);assert.notEqual(fresh.version,created.version);
+  await owner(`branches/${fresh.id}/delete`,{version:created.version,confirmation:'HAPUS',permanent:true},409);
+  await owner(`branches/${fresh.id}/delete`,{version:fresh.version,confirmation:'HAPUS',permanent:true});
+  const active=(await owner('branches')).branches.find(branch=>branch.id===1);
+  await owner('branches/1/delete',{version:active.version,confirmation:'HAPUS',permanent:true},409);
+}

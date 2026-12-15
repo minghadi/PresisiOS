@@ -43,6 +43,12 @@ INSERT INTO customer_note_changes VALUES(109,81,101,1,'','Catatan 日本',41,'Ow
 INSERT INTO customer_note_changes VALUES(110,81,NULL,1,'','Profil',41,'Owner Test','2026-12-13T12:05:00');");
 $pdo->exec("UPDATE bookings SET wash_at='2026-12-13T10:59:00' WHERE id=101");
 $pdo->exec("UPDATE gift_vouchers SET expires_on='2027-06-30' WHERE id=90");
+$pdo->exec("INSERT INTO branches(id,name,deleted_at) VALUES(8,'Cabang arsip','2026-12-13T12:05:00')");
+$pdo->exec('INSERT INTO branch_service_prices VALUES(7,70,125000,1,3,NULL); INSERT INTO branch_product_prices VALUES(7,71,72000,0,2,NULL)');
+$logoBytes=file_get_contents(dirname(__DIR__,2).'/frontend/public/voucher-spa-background.png');
+$logo='chunked:image/png:'.hash('sha256',$logoBytes);
+$pdo->prepare('UPDATE branches SET logo_data=?,version=4 WHERE id=7')->execute([$logo]);
+foreach(str_split($logoBytes,49152) as $part=>$chunk){$query=$pdo->prepare('INSERT INTO branch_logo_chunks VALUES(?,?,?)');$query->bindValue(1,7,PDO::PARAM_INT);$query->bindValue(2,$part,PDO::PARAM_INT);$query->bindValue(3,$chunk,PDO::PARAM_LOB);$query->execute();}
 $insert = $pdo->prepare('INSERT INTO integration_credentials VALUES(?,?,?,?)');
 $blob = "\x00\xff\x10'\\\r\n\x80";
 $insert->bindValue(1, 'firecrawl'); $insert->bindValue(2, $blob, PDO::PARAM_LOB); $insert->bindValue(3, 'test'); $insert->bindValue(4, '2026-12-13T12:05:00'); $insert->execute();
@@ -67,8 +73,12 @@ finally {
     if ($previousEnvironment === null) unset($_ENV['APP_ENV']); else $_ENV['APP_ENV'] = $previousEnvironment;
 }
 $report = MySqlTransfer::copy($target, $root.'/snapshot.sqlite3');
-check(count($report) === 32, 'All 32 tables verified.');
-check(count(array_filter($report, fn($item) => $item['rows'] > 0)) === 32, 'Every table covered by fixtures.');
+check(count($report) === 35, 'All 35 tables verified.');
+check(count(array_filter($report, fn($item) => $item['rows'] > 0)) === 35, 'Every table covered by fixtures.');
+check($target->one('SELECT logo_data,version FROM branches WHERE id=7') === ['logo_data'=>$logo,'version'=>4],'Branch logo and revision retained.');
+check($target->one('SELECT deleted_at FROM branches WHERE id=8')['deleted_at']==='2026-12-13T12:05:00','Archived branch retained through transfer.');
+check($target->one('SELECT price FROM branch_service_prices WHERE branch_id=7 AND service_id=70')['price'] === 125000,'Branch service price retained.');
+check($target->one('SELECT price FROM branch_product_prices WHERE branch_id=7 AND product_id=71')['price'] === 72000,'Branch product price retained.');
 check($target->one('SELECT customer_arrived_at FROM bookings WHERE id=101')['customer_arrived_at'] === '2026-12-13T10:58:00', 'Timestamps retained.');
 check($target->one('SELECT wash_at FROM bookings WHERE id=101')['wash_at'] === '2026-12-13T10:59:00', 'Cuci timestamp retained.');
 check($target->one('SELECT expires_on FROM gift_vouchers WHERE id=90')['expires_on'] === '2027-06-30','Voucher expiry retained.');
@@ -114,7 +124,11 @@ try {
     }
     $restoreSettings = $target->connection; $restoreSettings['database'] = $databaseName.'_restore';
     $restored = DatabaseConnection::connect($restoreSettings);
-    $restored->exec(file_get_contents($backup));
+    // The dump emits one INSERT per line. Send complete statements separately,
+    // like the mysql client, so a large image does not exceed max_allowed_packet.
+    $statement='';
+    foreach(file($backup) as $line){$statement.=$line;if(str_ends_with(rtrim($line),';')){$restored->exec($statement);$statement='';}}
+    check(trim($statement)==='','Backup statements fully consumed.');
     check(MySqlTransfer::compare($snapshot, $restored) === $report, 'Restored SQL backup preserves all columns, binary credentials and Unicode.');
     $restored = null;
     foreach (Database::IDENTITY_TABLES as $table) {
@@ -130,15 +144,20 @@ try {
     $legacySource = new PDO('sqlite:'.$root.'/legacy-no-wash.sqlite3');
     $legacySource->exec('ALTER TABLE bookings DROP COLUMN wash_at');
     $legacySource->exec('ALTER TABLE gift_vouchers DROP COLUMN expires_on');
+    $legacySource->exec("DROP TRIGGER customer_notes_no_delete; CREATE TRIGGER customer_notes_no_delete BEFORE DELETE ON customer_note_changes BEGIN SELECT RAISE(ABORT,'Log catatan tidak dapat dihapus'); END;");
+    $legacySource->exec('DROP TABLE branch_service_prices; DROP TABLE branch_product_prices; DROP TABLE branch_logo_chunks; ALTER TABLE branches DROP COLUMN logo_data; ALTER TABLE branches DROP COLUMN version; ALTER TABLE branches DROP COLUMN deleted_at');
     $legacySource = null;
     $_ENV['DATABASE_URL'] = preg_replace('~/'.preg_quote($databaseName,'~').'(?=\?|$)~', '/'.$databaseName.'_legacy', $url);
     $legacyTarget = new Database(false);
     $legacyReport = MySqlTransfer::copy($legacyTarget,$root.'/legacy-no-wash.sqlite3');
-    check(count($legacyReport) === 32 && $legacyTarget->one('SELECT wash_at FROM bookings WHERE id=101')['wash_at'] === null,'Old sources import with Cuci left NULL.');
+    check(count($legacyReport) === 35 && $legacyTarget->one('SELECT wash_at FROM bookings WHERE id=101')['wash_at'] === null,'Old sources import with Cuci left NULL.');
+    check($legacyTarget->one('SELECT logo_data,version FROM branches WHERE id=7') === ['logo_data'=>null,'version'=>1] && $legacyTarget->one('SELECT count(*) n FROM branch_service_prices')['n']===0,'Legacy sources retain default logos and shared fallback prices.');
     $legacyVoucher = $legacyTarget->one('SELECT * FROM gift_vouchers WHERE id=90');
     check($legacyVoucher['expires_on'] === null && App\GiftVoucher::present($legacyVoucher)['expires_on'] === '2027-06-30','Legacy voucher expiry derives from issue date without rewriting source data.');
     $legacyTarget->pdo->exec('ALTER TABLE bookings DROP COLUMN wash_at');
     $legacyTarget->pdo->exec('ALTER TABLE gift_vouchers DROP COLUMN expires_on');
+    $legacyTarget->pdo->exec("DROP TRIGGER customer_notes_no_delete; CREATE TRIGGER customer_notes_no_delete BEFORE DELETE ON customer_note_changes FOR EACH ROW SIGNAL SQLSTATE '23000' SET MESSAGE_TEXT='Log catatan tidak dapat dihapus';");
+    $legacyTarget->pdo->exec('DROP TABLE branch_service_prices; DROP TABLE branch_product_prices; DROP TABLE branch_logo_chunks; ALTER TABLE branches DROP COLUMN logo_data; ALTER TABLE branches DROP COLUMN version; ALTER TABLE branches DROP COLUMN deleted_at');
     $upgraded = new Database();
     check($upgraded->one('SELECT wash_at FROM bookings WHERE id=101')['wash_at'] === null,'Existing MySQL tables gain a nullable Cuci column.');
     check($upgraded->one('SELECT expires_on FROM gift_vouchers WHERE id=90')['expires_on'] === null,'Existing MySQL tables gain a nullable expiry column.');

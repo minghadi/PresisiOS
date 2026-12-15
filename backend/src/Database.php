@@ -21,6 +21,8 @@ class Database
             $this->ensureInventory();
             $this->ensureServiceTimes();
             $this->ensureVoucherExpiry();
+            $this->ensureBranchCatalog();
+            $this->ensureBranchDeletion();
             return;
         }
         if ($this->isPostgres()) {
@@ -28,9 +30,14 @@ class Database
             $this->ensureInventory();
             $this->ensureServiceTimes();
             $this->ensureVoucherExpiry();
+            $this->ensureBranchCatalog();
+            $this->ensureBranchDeletion();
             return;
         }
         $this->pdo->exec(file_get_contents(dirname(__DIR__).'/schema.sql'));
+        // The scoped note trigger references branches.deleted_at. Add that column
+        // before legacy SQLite migrations rebuild any table and reparse triggers.
+        $this->ensureBranchCatalog();
         $this->migrateManagerRole();
         $this->migrateCustomers();
         $this->migrateArrivalAndCommission();
@@ -38,6 +45,7 @@ class Database
         $this->migrateCatalogAndQueue();
         $this->ensureServiceTimes();
         $this->ensureVoucherExpiry();
+        $this->ensureBranchDeletion();
     }
 
     public function isPostgres(): bool
@@ -88,6 +96,25 @@ class Database
         }
     }
 
+    public function ensureBranchCatalog(): void
+    {
+        $columns = $this->isMySql()
+            ? array_column($this->rows("SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='branches'"),'column_name')
+            : ($this->isPostgres() ? array_column($this->rows("SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='branches'"),'column_name')
+            : array_column($this->rows('PRAGMA table_info(branches)'),'name'));
+        foreach (['logo_data'=>$this->isMySql() ? 'MEDIUMTEXT' : 'TEXT','version'=>'INTEGER NOT NULL DEFAULT 1','deleted_at'=>$this->isMySql() ? 'VARCHAR(32)' : 'TEXT'] as $name=>$type) {
+            if (in_array($name,$columns,true)) continue;
+            try { $this->pdo->exec('ALTER TABLE branches ADD COLUMN '.$name.' '.$type); }
+            catch (\PDOException $error) {
+                if (!in_array((string)$error->getCode(),['42S21','42701'],true) && !str_contains($error->getMessage(),'duplicate column')) throw $error;
+            }
+        }
+        $count = $this->isMySql() ? $this->one("SELECT count(*) n FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN ('branch_service_prices','branch_product_prices','branch_logo_chunks')")['n']
+            : ($this->isPostgres() ? $this->one("SELECT count(*) n FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('branch_service_prices','branch_product_prices','branch_logo_chunks')")['n']
+            : $this->one("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name IN ('branch_service_prices','branch_product_prices','branch_logo_chunks')")['n']);
+        if ($count !== 3) $this->pdo->exec(file_get_contents(dirname(__DIR__).'/migrations/branch-catalog.'.$this->connection['driver'].'.sql'));
+    }
+
     public function initializeMySql(): void
     {
         if ($this->one("SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='application_migrations'")
@@ -95,6 +122,26 @@ class Database
         if ($this->writing) throw new \LogicException('Skema MySQL harus diinisialisasi sebelum transaksi data.');
         $this->pdo->exec(file_get_contents(dirname(__DIR__).'/schema.mysql.sql'));
         $this->run('INSERT INTO application_migrations(name,applied_at) VALUES(?,?)', ['mysql-schema-v1', self::stamp()]);
+    }
+
+    public function ensureBranchDeletion(): void
+    {
+        $definition=$this->isMySql()
+            ? ($this->one("SELECT action_statement AS definition FROM information_schema.triggers WHERE trigger_schema=DATABASE() AND trigger_name='customer_notes_no_delete'")['definition'] ?? '')
+            : ($this->isPostgres()
+                ? ($this->one("SELECT pg_get_functiondef(p.oid) AS definition FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname='reject_customer_note_change'")['definition'] ?? '')
+                : ($this->one("SELECT sql AS definition FROM sqlite_master WHERE type='trigger' AND name='customer_notes_no_delete'")['definition'] ?? ''));
+        if (str_contains($definition,'purging:%')) return;
+        $sql=file_get_contents(dirname(__DIR__).'/migrations/branch-delete-notes.'.$this->connection['driver'].'.sql');
+        if ($this->isMySql()) {
+            // MySQL trigger DDL must complete before any application write transaction.
+            try { $this->pdo->exec($sql); }
+            catch (\PDOException $error) { if (($error->errorInfo[1] ?? 0)!==1359) throw $error; }
+        } else {
+            $this->begin();
+            try { $this->pdo->exec($sql);$this->finish(true); }
+            catch (\Throwable $error) { $this->finish(false);throw $error; }
+        }
     }
 
     public function prepare(string $sql): \PDOStatement

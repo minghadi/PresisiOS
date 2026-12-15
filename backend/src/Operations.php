@@ -36,9 +36,17 @@ class Operations
     public function branch(mixed $id): int
     {
         Database::integer($id, 1);
-        Database::check((bool) $this->db->one('SELECT id FROM branches WHERE id=?', [$id]), 'Cabang tidak ditemukan.', 404);
+        Database::check((bool) $this->db->one('SELECT id FROM branches WHERE id=? AND deleted_at IS NULL', [$id]), 'Cabang tidak ditemukan atau sudah dihapus.', 404);
         Database::check($this->user['role'] === 'owner' || $this->user['branch_id'] === $id, 'Cabang di luar akses Anda.', 403);
         return $id;
+    }
+
+    public function defaultBranch(): int
+    {
+        if ($this->user['role'] !== 'owner') return $this->user['branch_id'];
+        $branch=$this->db->one('SELECT id FROM branches WHERE deleted_at IS NULL ORDER BY id LIMIT 1');
+        Database::check((bool)$branch,'Tidak ada cabang aktif.',404);
+        return $branch['id'];
     }
 
     public function audit(string $action, array $details, ?int $branch = null): void
@@ -85,7 +93,7 @@ class Operations
             return match ($path) {
                 'bootstrap' => (function () use ($session) {
                     if (!$session->has('csrf')) { $session->set('csrf', bin2hex(random_bytes(32))); }
-                    return ['setup_required' => !$this->db->one('SELECT id FROM users LIMIT 1'), 'csrf' => $session->get('csrf'), 'user' => $this->user, 'permissions' => $this->user ? $this->access->permissions($this->user['role']) : [], 'today' => Database::now()->format('Y-m-d'), 'clock' => Database::stamp()];
+                    return ['setup_required' => !$this->db->one('SELECT id FROM users LIMIT 1'), 'csrf' => $session->get('csrf'), 'user' => $this->user, 'permissions' => $this->user ? $this->access->permissions($this->user['role']) : [], 'active_branch_id'=>$this->user ? $this->defaultBranch() : null, 'today' => Database::now()->format('Y-m-d'), 'clock' => Database::stamp()];
                 })(),
                 'state' => $this->state($request),
                 'export' => $this->export($request),
@@ -155,11 +163,14 @@ class Operations
 
     public function state(Request $request): array
     {
-        $bid = $this->branch((int) $request->query->get('branch', $this->user['branch_id'] ?: 1));
+        $requested = (int)$request->query->get('branch',$this->defaultBranch());
+        $available = $this->db->one('SELECT id FROM branches WHERE id=? AND deleted_at IS NULL',[$requested]);
+        $bid = $this->branch($this->user['role']==='owner' && !$available ? $this->defaultBranch() : $requested);
         $day = $request->query->get('day', Database::now()->format('Y-m-d'));
         self::date($day.'T00:00');
         $owner = $this->user['role'] === 'owner';
-        $data = ['branches' => $this->db->rows('SELECT * FROM branches'.($owner ? '' : ' WHERE id=?'), $owner ? [] : [$bid]), 'day' => $day, 'user' => $this->user, 'permissions' => $this->access->permissions($this->user['role']), 'clock' => Database::stamp()];
+        $data = ['branches' => BranchService::listing($this->db,$owner ? null : $bid), 'day' => $day, 'user' => $this->user, 'permissions' => $this->access->permissions($this->user['role']), 'clock' => Database::stamp()];
+        $data['branch_id']=$bid;
         foreach (['people','queue','services','attendance','exceptions','bookings','payments','vouchers','cash','audit','movements'] as $key) $data[$key] = [];
         $actorAccess = $data['permissions'];
         $data['assignable_roles'] = array_values(array_filter(array_keys(Access::ROLES), function ($role) use ($owner, $actorAccess) {
@@ -180,7 +191,7 @@ class Operations
         if ($team || $this->can('users')) {
             $data['exceptions'] = $this->db->rows('SELECT e.* FROM exceptions e JOIN users u ON u.id=e.user_id WHERE u.branch_id=?', [$bid]);
         }
-        if ($schedule || $team || $this->any('catalog','users')) $data['services'] = $this->db->rows('SELECT * FROM services WHERE deleted_at IS NULL');
+        if ($schedule || $team || $this->any('catalog','users')) $data['services'] = CatalogService::items($this->db,$bid,'service');
         $data['queue_revision'] = $this->db->one('SELECT revision FROM therapist_queue WHERE branch_id=? AND day=?',[$bid,$day])['revision'] ?? 0;
         $data['queue_manual'] = (bool)$this->db->one('SELECT user_id FROM therapist_queue_order WHERE branch_id=? AND day=? LIMIT 1',[$bid,$day]);
         if ($schedule) {
@@ -371,9 +382,14 @@ class Operations
         if ($kind === 'service') {
             $price = Database::integer($p['price'] ?? null,1);
             Database::check((bool) $this->db->one('SELECT id FROM services WHERE id=? AND deleted_at IS NULL', [$p['id'] ?? null]), 'Layanan tidak ditemukan.');
-            $this->db->run('UPDATE services SET price=?,active=?,version=version+1 WHERE id=?', [$price,(int) ($p['active'] ?? true),$p['id']]);
+            $bid = $this->branch($p['branch_id'] ?? $this->defaultBranch());
+            CatalogService::storePrice($this->db,$bid,'service',(int)$p['id'],$price,(int)($p['active'] ?? true));
+            $p['branch_id'] = $bid;
         } elseif ($kind === 'branch') {
-            $this->db->run('UPDATE branches SET name=? WHERE id=?', [Database::text($p['name'] ?? null),$this->branch($p['id'] ?? null)]);
+            $id = $this->branch($p['id'] ?? null);
+            $version = $this->db->one('SELECT version FROM branches WHERE id=?',[$id])['version'];
+            (new BranchService($this->db,$this))->save($id,$p+['version'=>$version]);
+            return;
         } elseif ($kind === 'user') {
             Database::check(!array_key_exists('commission_basis_points',$p) && !array_key_exists('commission',$p) && !array_key_exists('commission_rate',$p), 'Komisi terapis hanya dapat diubah melalui fitur StaffComm.');
             $role = $p['role'] ?? '';
@@ -452,8 +468,8 @@ class Operations
         $key = Database::text($p['request_key'] ?? null,80);
         $existing = $this->db->one('SELECT id,branch_id FROM bookings WHERE request_key=?',[$key]);
         if ($existing) { $this->branch($existing['branch_id']); return $existing['id']; }
-        $svc = $this->db->one('SELECT * FROM services WHERE id=? AND active=1 AND deleted_at IS NULL AND price IS NOT NULL',[$p['service_id'] ?? null]);
-        Database::check($svc && $svc['price'] > 0,'Owner harus mengatur tarif layanan terlebih dahulu.');
+        $svc = CatalogService::offer($this->db,$bid,(int)($p['service_id'] ?? 0));
+        Database::check($svc && $svc['active'] && $svc['price'] > 0,'Jasa tidak ditawarkan atau harga cabang belum diatur.');
         $start = self::date($p['planned'] ?? null);
         $now = Database::now(); $minute = $now->setTime((int) $now->format('H'),(int) $now->format('i'));
         Database::check($start >= $minute->modify('-1 minute'),'Waktu reservasi tidak boleh di masa lalu.');
@@ -711,7 +727,7 @@ class Operations
 
     private function export(Request $request): Response
     {
-        $this->allow('reports', 2); $bid = $this->branch((int) $request->query->get('branch',1));
+        $this->allow('reports', 2); $bid = $this->branch((int) $request->query->get('branch',$this->defaultBranch()));
         $rows = $this->db->rows("SELECT b.id,b.customer,b.service_name,b.duration,b.planned,b.status,b.price,b.discount,p.method,p.amount,p.created_at AS paid_at,'treatment' AS type,NULL AS voucher_code,b.customer_arrived_at,b.wash_at,b.actual_start,b.actual_end FROM bookings b LEFT JOIN payments p ON p.booking_id=b.id WHERE b.branch_id=?
             UNION ALL SELECT v.id,v.customer,'Gift Voucher',0,v.created_at,'terjual',v.amount,0,v.method,v.amount,v.created_at,'gift-voucher',v.code,NULL,NULL,NULL,NULL FROM gift_vouchers v WHERE v.branch_id=? ORDER BY planned,id",[$bid,$bid]);
         $out = fopen('php://temp','r+'); fwrite($out,"\xEF\xBB\xBF");

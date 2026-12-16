@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
-import {normalize,phoneFromJid,encode,decode} from '../src/normalize.mjs';
+import {normalize,phoneFromJid,encode,decode,archiveEnvelope} from '../src/normalize.mjs';
+import {proto} from '@whiskeysockets/baileys';
 import {Vault} from '../src/vault.mjs';
 const message=(content,key={})=>({key:{id:'msg',remoteJid:'628123456789@s.whatsapp.net',fromMe:false,...key},message:content,messageTimestamp:1795665600,pushName:'Sari'});
 test('PN normalization never guesses a phone from LID/group/newsletter identity',()=>{
@@ -45,6 +46,29 @@ test('ephemeral wrappers, unknown messages and binary raw envelopes round-trip',
  const input=message({ephemeralMessage:{message:{conversation:'Sementara'}}});assert.equal((await normalize(input)).body,'Sementara');
  const opaque=message({futureProofMessage:{data:Buffer.from([0,255,7])}});assert.ok(await normalize(opaque));
  assert.deepEqual(decode(encode({bytes:Buffer.from([0,255,7])})).bytes,Buffer.from([0,255,7]));
+});
+
+test('images, videos, stickers and visual files sent as documents keep metadata only',async()=>{
+ for(const fromMe of [false,true])for(const source of ['live','history'])for(const content of [
+  {imageMessage:{caption:'Foto',mimetype:'image/jpeg',jpegThumbnail:Buffer.from('IMAGE_BYTES'),mediaKey:Buffer.from('FILE_KEY'),url:'https://mmg.whatsapp.net/file'}},
+  {videoMessage:{caption:'Video',mimetype:'video/mp4',jpegThumbnail:Buffer.from('VIDEO_THUMB'),streamingSidecar:Buffer.from('VIDEO_BYTES')}},
+  {ptvMessage:{mimetype:'video/mp4',jpegThumbnail:Buffer.from('VIDEO_THUMB')}},
+  {stickerMessage:{mimetype:'image/webp',jpegThumbnail:Buffer.from('STICKER_BYTES')}},
+  {documentMessage:{caption:'Foto sebagai dokumen',mimetype:'image/png',fileName:'bukti.png',jpegThumbnail:Buffer.from('IMAGE_BYTES')}},
+  {documentMessage:{caption:'Video sebagai dokumen',mimetype:'application/octet-stream',fileName:'REKAMAN.MP4',jpegThumbnail:Buffer.from('VIDEO_BYTES')}},
+ ]){
+  const input=message({ephemeralMessage:{message:content}},{fromMe}),archived=archiveEnvelope(input);
+  const row=await normalize(archived,source);assert.equal(row.media_status,'not_stored');assert.equal(row.direction,fromMe?'outgoing':'incoming');
+  const media=Object.values(archived.message.ephemeralMessage.message)[0];assert.equal(media.jpegThumbnail,undefined);assert.equal(media.mediaKey,undefined);assert.equal(media.streamingSidecar,undefined);assert.equal(media.url,undefined);assert.equal(media.caption,Object.values(content)[0].caption);
+ }
+});
+
+test('archiving strips quoted/preview thumbnails without mutating input or breaking document downloads',async()=>{
+ const input=proto.WebMessageInfo.fromObject(message({documentMessage:{caption:'Nota PDF',fileName:'nota.pdf',mimetype:'application/pdf',fileLength:1234,url:'https://mmg.whatsapp.net/nota',mediaKey:Buffer.from('PDF_KEY'),jpegThumbnail:Buffer.from('PREVIEW'),contextInfo:{quotedMessage:{imageMessage:{caption:'Foto dikutip',mimetype:'image/jpeg',jpegThumbnail:Buffer.from('QUOTED_IMAGE'),mediaKey:Buffer.from('IMAGE_KEY')}}}}}));
+ const archived=archiveEnvelope(input),document=archived.message.documentMessage;
+ assert.ok(input.message.documentMessage.jpegThumbnail);assert.equal(document.jpegThumbnail,undefined);assert.deepEqual(document.mediaKey,Buffer.from('PDF_KEY'));assert.equal(document.url,input.message.documentMessage.url);assert.equal(document.contextInfo.quotedMessage.imageMessage.jpegThumbnail,undefined);assert.equal(document.contextInfo.quotedMessage.imageMessage.mediaKey,undefined);
+ const original=await normalize(input),saved=await normalize(archived);assert.equal(saved.media_status,'pending');assert.equal(saved.sent_at,original.sent_at);assert.equal(saved.body,original.body);
+ const audio=await normalize(message({audioMessage:{mimetype:'audio/ogg; codecs=opus'}}));assert.equal(audio.media_status,'pending');
 });
 test('authenticated encryption detects wrong context and tampering',()=>{
  const vault=new Vault(randomBytes(32)),plain=Buffer.from('sensitive session data'),sealed=vault.seal(plain,'account/key');assert.ok(!sealed.includes(plain));assert.deepEqual(vault.open(sealed,'account/key'),plain);assert.throws(()=>vault.open(sealed,'other/key'));sealed[30]^=1;assert.throws(()=>vault.open(sealed,'account/key'));

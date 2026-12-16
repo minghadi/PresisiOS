@@ -11,7 +11,7 @@ import {Vault,loadVault} from '../src/vault.mjs';
 import {Store} from '../src/store.mjs';
 import {Spool} from '../src/spool.mjs';
 import {Engine} from '../src/engine.mjs';
-import {encode} from '../src/normalize.mjs';
+import {encode,decode} from '../src/normalize.mjs';
 const url=process.env.KAMALAYA_TEST_DATABASE_URL;
 if(!url){test('MySQL storage integration (set isolated KAMALAYA_TEST_DATABASE_URL)',{skip:true},()=>{});}else{
  const config=configuration({...process.env,APP_ENV:'test',DATABASE_URL:url});
@@ -124,8 +124,20 @@ if(!url){test('MySQL storage integration (set isolated KAMALAYA_TEST_DATABASE_UR
   const rows=await store.rows("SELECT chunk_data FROM whatsapp_message_parts WHERE message_id=? AND kind='media' ORDER BY part",[id]);assert.ok(rows.length>20);assert.deepEqual(Buffer.concat(rows.map(r=>r.chunk_data)),bytes);
   const sent=await store.rows("SELECT chunk_data FROM whatsapp_message_parts WHERE message_id=? AND kind='media' ORDER BY part",[out]);assert.deepEqual(Buffer.concat(sent.map(r=>r.chunk_data)),bytes);
   const saved=(await store.rows('SELECT media_status,media_sha256 FROM whatsapp_messages WHERE id=?',[id]))[0];assert.equal(saved.media_status,'saved');assert.equal(saved.media_sha256,createHash('sha256').update(bytes).digest('hex'));
-  const big=await store.ingest(account,msg('oversized',{videoMessage:{fileLength:3000000,caption:'Besar'}}));await engine.media();assert.equal((await store.rows('SELECT media_status FROM whatsapp_messages WHERE id=?',[big]))[0].media_status,'too_large');
-  const bad=await store.ingest(account,msg('bad-origin',{imageMessage:{url:'http://127.0.0.1/private',caption:'Ditolak'}}));for(let i=0;i<3;i++)await engine.media();assert.equal((await store.rows('SELECT media_status FROM whatsapp_messages WHERE id=?',[bad]))[0].media_status,'unavailable');
+  const big=await store.ingest(account,msg('oversized',{documentMessage:{fileName:'besar.pdf',mimetype:'application/pdf',fileLength:3000000,caption:'Besar'}}));await engine.media();assert.equal((await store.rows('SELECT media_status FROM whatsapp_messages WHERE id=?',[big]))[0].media_status,'too_large');
+  const bad=await store.ingest(account,msg('bad-origin',{audioMessage:{url:'http://127.0.0.1/private',mimetype:'audio/ogg'}}));for(let i=0;i<3;i++)await engine.media();assert.equal((await store.rows('SELECT media_status FROM whatsapp_messages WHERE id=?',[bad]))[0].media_status,'unavailable');
+ });
+ test('visual files are not downloaded or stored in media/raw parts, including old queued files',async()=>{
+  const image=msg('omit-image',{imageMessage:{caption:'Caption tetap tercatat',mimetype:'image/jpeg',jpegThumbnail:Buffer.from('PRIVATE_IMAGE'),mediaKey:Buffer.from('PRIVATE_KEY'),url:'https://mmg.whatsapp.net/image'}});
+  await spool.enqueue(account,image,'live','628999999999');const [file]=await readdir(spool.directory);const queued=decode(store.vault.open(await readFile(resolve(spool.directory,file)),file));assert.equal(queued.message.message.imageMessage.jpegThumbnail,undefined);await spool.drain(store);
+  const id=(await store.rows("SELECT id,body,media_status FROM whatsapp_messages WHERE message_key='omit-image'"))[0];assert.equal(id.body,'Caption tetap tercatat');assert.equal(id.media_status,'not_stored');assert.equal((await store.raw(id.id)).message.imageMessage.mediaKey,undefined);
+  const video=msg('omit-video',{videoMessage:{caption:'Video keluar',mimetype:'video/mp4',jpegThumbnail:Buffer.from('PRIVATE_VIDEO'),streamingSidecar:Buffer.from('VIDEO_DATA')}},{fromMe:true});
+  const oldName=`${account.id}-${account.instance_key}-${'b'.repeat(64)}.bin`;await writeFile(resolve(spool.directory,oldName),store.vault.seal(encode({account,message:video,source:'history',recipient:'628999999999'}),oldName));await spool.drain(store);
+  const sent=(await store.rows("SELECT id,direction,recipient_phone,media_status FROM whatsapp_messages WHERE message_key='omit-video'"))[0];assert.equal(sent.direction,'outgoing');assert.equal(sent.recipient_phone,'628123456789');assert.equal(sent.media_status,'not_stored');assert.equal((await store.raw(sent.id)).message.videoMessage.streamingSidecar,undefined);
+  const doc=await store.ingest(account,msg('omit-document-video',{documentMessage:{fileName:'film.MP4',mimetype:'application/octet-stream',caption:'Video sebagai dokumen'}}));
+  await store.rows("UPDATE whatsapp_messages SET media_status='pending' WHERE id IN (?,?,?)",[id.id,sent.id,doc]);let downloads=0;engine.download=async()=>{downloads++;throw new Error('Visual file must not be downloaded');};await engine.media();assert.equal(downloads,0);
+  await store.saveMedia(account,id.id,Buffer.from('SHOULD_NOT_BE_STORED'));assert.equal((await store.rows("SELECT count(*) n FROM whatsapp_message_parts WHERE kind='media' AND message_id IN (?,?,?)",[id.id,sent.id,doc]))[0].n,0);
+  assert.equal((await store.rows("SELECT count(*) n FROM whatsapp_messages WHERE id IN (?,?,?) AND media_status='not_stored'",[id.id,sent.id,doc]))[0].n,3);
  });
  test('pause/epoch prevents stale auth writes, but already received spool messages are preserved',async()=>{
   const old=await store.auth(account);await store.rows("UPDATE whatsapp_accounts SET desired_state='stopped',epoch=epoch+1 WHERE id=1");await old.state.keys.set({session:{stale:{private:'should not persist'}}});assert.equal((await store.rows("SELECT count(*) n FROM whatsapp_auth WHERE category='session' AND key_id='stale'"))[0].n,0);

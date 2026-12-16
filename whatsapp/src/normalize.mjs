@@ -1,6 +1,27 @@
 import {normalizeMessageContent,getContentType,BufferJSON} from '@whiskeysockets/baileys';
+import {isVisualAttachment} from './media-policy.mjs';
 export const encode=value=>Buffer.from(JSON.stringify(value,(key,v)=>typeof v==='bigint'?v.toString():BufferJSON.replacer(key,v)));
 export const decode=bytes=>JSON.parse(Buffer.from(bytes).toString(),BufferJSON.reviver);
+export function archiveEnvelope(message){
+ const allowed=new Set(['caption','mimetype','fileName','fileLength','width','height','seconds','gifPlayback','viewOnce','isAnimated','contextInfo']);
+ function clean(value){
+  if(!value || typeof value!=='object')return value;
+  if(Buffer.isBuffer(value) || value instanceof Uint8Array)return Buffer.from(value);
+  if(value instanceof Date)return new Date(value);
+  // Protobuf Long values lose their numeric methods when copied as plain objects.
+  if(typeof value.toNumber==='function' && Number.isInteger(value.low) && Number.isInteger(value.high))return value.toString();
+  if(Array.isArray(value))return value.map(clean);
+  const result={};
+  for(const [key,item] of Object.entries(value)){
+   if(/thumbnail/i.test(key))continue;
+   if(item && typeof item==='object' && isVisualAttachment(key,item.mimetype,item.fileName)){
+    result[key]=clean(Object.fromEntries(Object.entries(item).filter(([field])=>allowed.has(field))));
+   } else result[key]=clean(item);
+  }
+  return result;
+ }
+ return clean(message);
+}
 export function stamp(date=new Date()){
  return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(date).replace(' ','T');
 }
@@ -32,10 +53,10 @@ export async function normalize(message,source='live',lookup=async()=>null,ident
  if(type==='buttonsResponseMessage')body=value?.selectedDisplayText || value?.selectedButtonId || '';
  if(type==='listResponseMessage')body=value?.title || value?.singleSelectReply?.selectedRowId || '';
  if(!body)body=`[${type==='stub'?'Pesan sistem / jenis belum didukung':type}]`;
- const media=['imageMessage','videoMessage','audioMessage','documentMessage','stickerMessage'].includes(type);
+ const media=['imageMessage','videoMessage','ptvMessage','audioMessage','documentMessage','stickerMessage'].includes(type);
  const mime=media?text(value?.mimetype||'application/octet-stream',160).split(';')[0].trim():null;
  const extension=({'image/jpeg':'jpg','image/png':'png','image/webp':'webp','video/mp4':'mp4','audio/ogg':'ogg','audio/mpeg':'mp3','application/pdf':'pdf'})[mime]||'bin';
  const timestamp=Number(message.messageTimestamp || 0)*1000;
  const sent=timestamp>0 && timestamp<4133980800000?new Date(timestamp):new Date();
- return {chat_jid:text(chat,191),message_key:text(key.id,128),direction:outgoing?'outgoing':'incoming',sender_jid:outgoing?'self':text(sender,191),sender_phone:outgoing?selfPhone:phone,sender_name:outgoing?text(self.name):text(message.pushName || known?.display_name),recipient_phone:outgoing?phone:selfPhone,chat_kind:kind,message_type:text(type,80),body:text(body,131072),sent_at:stamp(sent),received_at:stamp(),source:source==='history'?'history':'live',media_status:media?'pending':'none',media_mime:mime,media_name:media?text(value?.fileName || `whatsapp-${key.id}.${extension}`):null,media_bytes:media?Math.min(2147483647,Number(value?.fileLength||0))||null:null};
+ return {chat_jid:text(chat,191),message_key:text(key.id,128),direction:outgoing?'outgoing':'incoming',sender_jid:outgoing?'self':text(sender,191),sender_phone:outgoing?selfPhone:phone,sender_name:outgoing?text(self.name):text(message.pushName || known?.display_name),recipient_phone:outgoing?phone:selfPhone,chat_kind:kind,message_type:text(type,80),body:text(body,131072),sent_at:stamp(sent),received_at:stamp(),source:source==='history'?'history':'live',media_status:media?(isVisualAttachment(type,mime,value?.fileName)?'not_stored':'pending'):'none',media_mime:mime,media_name:media?text(value?.fileName || `whatsapp-${key.id}.${extension}`):null,media_bytes:media?Math.min(2147483647,Number(value?.fileLength||0))||null:null};
 }

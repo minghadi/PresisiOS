@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import pino from 'pino';
 import {createHash} from 'node:crypto';
 import {stamp,phoneFromJid,encode,text,isGroupJid} from './normalize.mjs';
+import {isVisualAttachment} from './media-policy.mjs';
 const logger=pino({level:'silent'});
 export class Engine {
  constructor(store,spool,options={}){this.store=store;this.spool=spool;this.sockets=new Map();this.options=options;this.socketFactory=options.socketFactory||makeWASocket;this.download=options.download||downloadMediaMessage;this.pending=new Set();this.closing=false;}
@@ -86,6 +87,7 @@ export class Engine {
  async media(){
   for(const row of await this.store.pendingMedia()){
    const account={id:row.account_id,branch_id:row.branch_id,instance_key:row.instance_key,epoch:row.epoch};
+   if(isVisualAttachment(row.message_type,row.media_mime,row.media_name)){await this.store.saveMedia(account,row.id,null,'not_stored');continue;}
    if(row.media_bytes>this.options.maxMediaBytes){await this.store.saveMedia(account,row.id,null,'too_large');continue;}
    try{
     const raw=await this.store.raw(row.id),content=normalizeMessageContent(raw?.message),value=content?.[getContentType(content)];

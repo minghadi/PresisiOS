@@ -1,12 +1,13 @@
 import {mkdir,readdir,readFile,writeFile,rename,unlink} from 'node:fs/promises';
 import {resolve,basename} from 'node:path';
 import {createHash,randomBytes} from 'node:crypto';
-import {encode,decode,isGroupJid} from './normalize.mjs';
+import {encode,decode,isGroupJid,archiveEnvelope} from './normalize.mjs';
 export class Spool {
  constructor(directory,vault){this.directory=resolve(directory,'spool');this.vault=vault;}
  async ready(){await mkdir(this.directory,{recursive:true,mode:0o700});}
  async enqueue(account,message,source,identity){
   if(!message.key?.id || !message.key?.remoteJid || isGroupJid(message.key.remoteJid))return;
+  message=archiveEnvelope(message);
   // Preserve a later full payload even when an undecrypted placeholder shares its key.
   const hash=createHash('sha256').update(account.instance_key).update(encode(message)).digest('hex');
   const name=`${account.id}-${account.instance_key}-${hash}.bin`,file=resolve(this.directory,name),temp=file+'.'+randomBytes(6).toString('hex')+'.tmp';

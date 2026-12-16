@@ -4,7 +4,7 @@ import {useEffect,useState} from "react";
 import {Icon} from "./icons";
 const when=value=>value ? new Intl.DateTimeFormat('id-ID',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Jakarta'}).format(new Date(`${value}+07:00`))+' WIB' : '—';
 const kinds={personal:'Pribadi',broadcast:'Status / broadcast',newsletter:'Channel'};
-const types={conversation:'Teks',extendedTextMessage:'Teks',imageMessage:'Foto',videoMessage:'Video',audioMessage:'Audio',documentMessage:'Dokumen',stickerMessage:'Stiker',contactMessage:'Kontak',contactsArrayMessage:'Kontak',locationMessage:'Lokasi',liveLocationMessage:'Lokasi langsung',reactionMessage:'Reaksi',pollCreationMessage:'Polling',pollCreationMessageV3:'Polling',stub:'Pesan sistem'};
+const types={conversation:'Teks',extendedTextMessage:'Teks',imageMessage:'Foto',videoMessage:'Video',ptvMessage:'Video',audioMessage:'Audio',documentMessage:'Dokumen',stickerMessage:'Stiker',contactMessage:'Kontak',contactsArrayMessage:'Kontak',locationMessage:'Lokasi',liveLocationMessage:'Lokasi langsung',reactionMessage:'Reaksi',pollCreationMessage:'Polling',pollCreationMessageV3:'Polling',stub:'Pesan sistem'};
 const statuses={disconnected:'Belum terhubung',paused:'Dijeda',connecting:'Menghubungkan…',qr:'Menunggu scan QR',connected:'Terhubung',disconnecting:'Memutuskan perangkat…',error:'Perlu diperiksa'};
 
 export default function WhatsApp({api,branch,branchName,canRead,canManage,onCustomer}){
@@ -76,6 +76,7 @@ export function WhatsAppMessages({api,branch,customer=null,onCustomer,compact=fa
     <p className="wa-message-body">{message.body===`[${message.message_type}]`?`[${types[message.message_type]||'Pesan lainnya tersimpan'}]`:message.body}</p>
     {message.media_status==='saved' && <a className="wa-download" href={message.media_url} download>Unduh {message.media_name || 'lampiran'}{message.media_bytes?` · ${(message.media_bytes/1048576).toFixed(2)} MB`:''}</a>}
     {message.media_status==='pending' && <small className="muted">Lampiran sedang disimpan…</small>}
+    {message.media_status==='not_stored' && <small className="muted">File gambar/video tidak disimpan.</small>}
     {message.media_status==='unavailable' && <small className="muted">File belum tersedia dari WhatsApp. Isi dan informasi pesan tetap tersimpan.</small>}
     {message.media_status==='too_large' && <small className="muted">Lampiran melebihi batas penyimpanan. Isi dan informasi pesan tetap tersimpan.</small>}
     {!customer && (message.customers.length>0 ? <div className="wa-customer-links"><small>{message.customers.length>1?'Nomor ini cocok dengan beberapa profil customer:':'Tersambung ke customer:'}</small>{message.customers.map(c=><a href={`?branch=${branch}&customer=${c.id}`} key={c.id} onClick={onCustomer?event=>{event.preventDefault();onCustomer(c.id);}:undefined}>{c.name}<Icon name="arrow"/></a>)}</div> : <small className="muted">{message.contact_phone?'Belum ada profil customer yang cocok atau akses Customer belum diberikan.':'Nomor customer belum tersedia; pencocokan menunggu identitas nomor dari WhatsApp.'}</small>)}

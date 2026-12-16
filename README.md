@@ -6,11 +6,11 @@ ER diagram sebelum penambahan WhatsApp tersedia dalam [file JPG](docs/er-diagram
 
 ## WhatsApp per cabang — 15 Desember 2026
 
-Menu **WhatsApp** menyediakan satu koneksi Baileys untuk setiap cabang. Owner/Manager dapat menampilkan QR dan menghubungkan nomor melalui **Perangkat tertaut** di ponsel; Kasir dapat membaca inbox sesuai akses cabang. Pesan masuk, pesan keluar, dan lampiran yang tersedia disimpan ke MySQL, dicari berdasarkan nama/nomor/isi, serta ditautkan ke profil Customer dengan nomor yang sama dalam cabang tersebut. Profil Customer juga menampilkan riwayat WhatsApp dua arah; pesan keluar dicocokkan melalui nomor penerima dan tersedia filter Masuk/Keluar. Riwayat awal mengikuti data yang disediakan WhatsApp, dan lampiran dibatasi 25 MiB secara default.
+Menu **WhatsApp** menyediakan satu koneksi Baileys untuk setiap cabang. Owner/Manager dapat menampilkan QR dan menghubungkan nomor melalui **Perangkat tertaut** di ponsel; Kasir dapat membaca inbox sesuai akses cabang. Pesan masuk, pesan keluar, serta lampiran non-gambar/video yang tersedia disimpan ke MySQL, dicari berdasarkan nama/nomor/isi, serta ditautkan ke profil Customer dengan nomor yang sama dalam cabang tersebut. Profil Customer juga menampilkan riwayat WhatsApp dua arah; pesan keluar dicocokkan melalui nomor penerima dan tersedia filter Masuk/Keluar. Riwayat awal mengikuti data yang disediakan WhatsApp, dan lampiran dibatasi 25 MiB secara default.
 
 `install.ps1` memasang dependency dan `start.ps1` menjalankan worker bersama aplikasi. Auth keys dan antrean disk dienkripsi; backup SQL mencakup pesan, media, dan ciphertext sesi. Cadangkan master key DPAPI privat bersama database. [Petunjuk koneksi, izin, backup, batas history, API, dan hasil pengujian](docs/whatsapp.md).
 
-Pesan grup WhatsApp diabaikan, termasuk riwayat, edit, reaksi, dan lampirannya. Pesan grup juga tidak ditampilkan dalam inbox atau profil Customer.
+Pesan grup WhatsApp diabaikan, termasuk riwayat, edit, reaksi, dan lampirannya. Pesan grup juga tidak ditampilkan dalam inbox atau profil Customer. File gambar/video dari pesan baru tidak diunduh atau disimpan, termasuk thumbnail; caption dan metadata pesannya tetap tercatat.
 
 ## Tambah dan hapus cabang permanen — 15 Desember 2026
 

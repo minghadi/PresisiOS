@@ -10,6 +10,7 @@ import AccessSettings from "./access-settings";
 import Catalog from "./catalog";
 import BranchSettings from "./branch-settings";
 import Inventory from "./inventory";
+import WhatsApp from "./whatsapp";
 import BookingTimes, { formatClockInput } from "./booking-times";
 import TherapistQueue from "./therapist-queue";
 import TherapistServices from "./therapist-services";
@@ -36,6 +37,7 @@ const menu = [
   ["cash", "Kas & Pembayaran", "wallet"],
   ["reservations", "Reservasi", "calendar"],
   ["customers", "Customer", "users"],
+  ["whatsapp", "WhatsApp", "message"],
   ["team", "Jadwal & tim", "users"],
   ["reports", "Laporan", "chart"],
   ["hrd", "StaffComm", "users"],
@@ -235,6 +237,7 @@ export default function Dashboard() {
   const [auth, setAuth] = useState(null);
   const [data, setData] = useState(null);
   const [branch, setBranch] = useState(1);
+  const [customerFocus,setCustomerFocus]=useState(null);
   const [day, setDay] = useState("");
   const [page, setPage] = useState("dashboard");
   const [settingsSection, setSettingsSection] = useState("users");
@@ -252,6 +255,7 @@ export default function Dashboard() {
   const canPage = (id) =>
     id === "settings"
       ? settingsPages.some(([feature]) => can(feature))
+      : id === "whatsapp" ? can("whatsapp") || can("whatsapp_connect")
       : id === "pos"
         ? can("pos") || can("vouchers")
         : id === "team"
@@ -308,10 +312,15 @@ export default function Dashboard() {
         csrf.current = result.csrf;
         setAuth(result);
         setDay(result.today);
-        setBranch(result.active_branch_id || result.user?.branch_id || 1);
+        const route=new URLSearchParams(window.location.search);
+        const requestedCustomer=Number(route.get('customer'));
+        const requestedBranch=Number(route.get('branch'));
+        setBranch(result.user?.role==='owner' && requestedBranch>0 ? requestedBranch : result.active_branch_id || result.user?.branch_id || 1);
+        setCustomerFocus(requestedCustomer>0?requestedCustomer:null);
         const permitted = (id) =>
           id === "settings"
             ? settingsPages.some(([feature]) => result.permissions?.[feature])
+            : id === "whatsapp" ? result.permissions?.whatsapp || result.permissions?.whatsapp_connect
             : id === "pos"
               ? result.permissions?.pos || result.permissions?.vouchers
               : id === "team"
@@ -323,7 +332,7 @@ export default function Dashboard() {
                     result.permissions?.queue_order
                   : result.permissions?.[id];
         setPage(
-          menu.find(([id]) => permitted(id))?.[0] || "none",
+          requestedCustomer>0 && result.permissions?.customers ? "customers" : menu.find(([id]) => permitted(id))?.[0] || "none",
         );
         setError("");
       })
@@ -393,6 +402,7 @@ export default function Dashboard() {
     }
   }, [notice]);
   function navigate(next) {
+    if(new URLSearchParams(window.location.search).has('customer'))window.history.replaceState({},'',window.location.pathname);
     if (settingsPages.some(([id]) => id === next)) {
       setSettingsSection(next);
       setPage("settings");
@@ -1390,9 +1400,13 @@ export default function Dashboard() {
             key={branch}
             api={api}
             branch={branch}
+            initialCustomer={customerFocus}
+            canWhatsApp={can('whatsapp')}
             editable={can("customers", 2)}
           />
         );
+      case "whatsapp":
+        return <WhatsApp key={branch} api={api} branch={branch} branchName={data.branches.find(item=>item.id===branch)?.name} canRead={can('whatsapp')} canManage={can('whatsapp_connect',2)} onCustomer={id=>{setCustomerFocus(id);setPage('customers');window.history.replaceState({},'',`?branch=${branch}&customer=${id}`);}}/>;
       case "pos":
         return (
           <div className="stack">

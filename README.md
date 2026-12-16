@@ -2,7 +2,15 @@
 
 Kamalaya Operations — Symfony + React / Next.js.
 
-ER diagram terbaru tersedia dalam [file JPG](docs/er-diagram/Kamalaya-ER-Diagram-2026-12-15.jpg), mencakup 35 tabel, 246 kolom, 54 foreign key, dan satu relasi aplikasi. [Metadata struktur](docs/er-diagram/Kamalaya-ER-Schema-2026-12-15.json) menyertakan tipe, nullability, indeks, serta relasi tanpa isi record atau kredensial koneksi.
+ER diagram sebelum penambahan WhatsApp tersedia dalam [file JPG](docs/er-diagram/Kamalaya-ER-Diagram-2026-12-15.jpg), mencakup 35 tabel, 246 kolom, 54 foreign key, dan satu relasi aplikasi. [Metadata struktur](docs/er-diagram/Kamalaya-ER-Schema-2026-12-15.json) menyertakan tipe, nullability, indeks, serta relasi tanpa isi record atau kredensial koneksi. Skema saat ini memiliki 40 tabel setelah lima tabel WhatsApp ditambahkan.
+
+## WhatsApp per cabang — 15 Desember 2026
+
+Menu **WhatsApp** menyediakan satu koneksi Baileys untuk setiap cabang. Owner/Manager dapat menampilkan QR dan menghubungkan nomor melalui **Perangkat tertaut** di ponsel; Kasir dapat membaca inbox sesuai akses cabang. Pesan masuk, pesan keluar, dan lampiran yang tersedia disimpan ke MySQL, dicari berdasarkan nama/nomor/isi, serta ditautkan ke profil Customer dengan nomor yang sama dalam cabang tersebut. Profil Customer juga menampilkan riwayat WhatsApp dua arah; pesan keluar dicocokkan melalui nomor penerima dan tersedia filter Masuk/Keluar. Riwayat awal mengikuti data yang disediakan WhatsApp, dan lampiran dibatasi 25 MiB secara default.
+
+`install.ps1` memasang dependency dan `start.ps1` menjalankan worker bersama aplikasi. Auth keys dan antrean disk dienkripsi; backup SQL mencakup pesan, media, dan ciphertext sesi. Cadangkan master key DPAPI privat bersama database. [Petunjuk koneksi, izin, backup, batas history, API, dan hasil pengujian](docs/whatsapp.md).
+
+Pesan grup WhatsApp diabaikan, termasuk riwayat, edit, reaksi, dan lampirannya. Pesan grup juga tidak ditampilkan dalam inbox atau profil Customer.
 
 ## Tambah dan hapus cabang permanen — 15 Desember 2026
 
@@ -55,7 +63,7 @@ php backend/bin/import-price-list.php --source=docs/Kamalaya_Price_List.md --rat
 
 Perintah tanpa `--apply` hanya menampilkan pratinjau. Import membuat backup SQL terlebih dahulu dan mengganti seluruh katalog jasa aktif dalam satu transaksi. Jasa sebelumnya diarsipkan agar reservasi dan harga transaksi lama tetap utuh. Produk dan Inventory tidak diganti. Assignment layanan yang setara disalin; treatment baru lainnya diatur melalui Jadwal & tim. Pengujian parser, rollback, referensi transaksi, dan assignment: `php backend/tests/price-list-import.php docs/Kamalaya_Price_List.md`.
 
-Backend memakai Symfony 7.4 LTS dan PHP 8.2+, frontend memakai React 19 dan Next.js 16 App Router. Data operasional memakai MySQL/MariaDB melalui PDO dengan konfigurasi server lokal. SQLite tetap didukung sebagai sumber migrasi dan PostgreSQL tetap tersedia melalui konfigurasi koneksi. PHP memerlukan extension `pdo_mysql`, `pdo_sqlite`, `pdo_pgsql`, `mbstring`, `openssl`, dan `curl`. Frontend memerlukan Node.js 20.9+ dan npm. Composer memasang dependency backend.
+Backend memakai Symfony 7.4 LTS dan PHP 8.2+, frontend memakai React 19 dan Next.js 16 App Router. Data operasional memakai MySQL/MariaDB melalui PDO dengan konfigurasi server lokal. SQLite tetap didukung sebagai sumber migrasi dan PostgreSQL tetap tersedia melalui konfigurasi koneksi. PHP memerlukan extension `pdo_mysql`, `pdo_sqlite`, `pdo_pgsql`, `mbstring`, `openssl`, dan `curl`. Aplikasi dan worker WhatsApp memerlukan Node.js 20.12+ dan npm. Composer memasang dependency backend.
 
 Jalankan dari folder ini pada PowerShell.
 
@@ -64,7 +72,7 @@ Jalankan dari folder ini pada PowerShell.
 .\start.ps1
 ```
 
-Buka [Kamalaya](http://127.0.0.1:4180). Next.js menerima permintaan browser dan meneruskan `/api/*` melalui Route Handler ke Symfony di port 4182. Kedua server mendengarkan loopback. `Ctrl+C` pada terminal launcher menghentikan keduanya. Log ada di `backend/var/`.
+Buka [Kamalaya](http://127.0.0.1:4180). Next.js menerima permintaan browser dan meneruskan `/api/*` melalui Route Handler ke Symfony di port 4182. Kedua server mendengarkan loopback. Pada MySQL, worker WhatsApp ikut dijalankan. `Ctrl+C` pada terminal launcher menghentikan ketiga layanan. Log ada di `backend/var/`.
 
 Jika Node bawaan komputer masih versi 16, gunakan `install.ps1 -NodePath 'C:\path\node.exe'`. Path yang sudah diperiksa disimpan dalam `frontend/.node-path.local`, sehingga `start.ps1` dapat memakainya kembali. Komputer ini telah dikonfigurasi menggunakan runtime Node 24 yang tersedia di aplikasi Codex.
 
@@ -80,7 +88,8 @@ Jika Node bawaan komputer masih versi 16, gunakan `install.ps1 -NodePath 'C:\pat
 | `backend/src/DatabaseConnection.php` | Konfigurasi koneksi SQLite, MySQL/MariaDB, dan PostgreSQL dari environment server |
 | `backend/src/MySqlTransfer.php` | Migrasi SQLite ke MySQL, verifikasi seluruh kolom, dan backup SQL konsisten |
 | `backend/schema.mysql.sql` | Struktur MySQL/MariaDB, foreign key, indeks unik bersyarat, dan trigger log catatan |
-| `backend/schema.sql` | Struktur 35 tabel SQLite, termasuk harga/logo cabang, riwayat komisi per terapis, Gift Voucher, Customer, catatan, dan StaffComm |
+| `backend/schema.sql` | Struktur 40 tabel SQLite, termasuk WhatsApp, harga/logo cabang, riwayat komisi per terapis, Gift Voucher, Customer, catatan, dan StaffComm |
+| `whatsapp/` | Worker Baileys, normalisasi pesan, sesi terenkripsi, spool, lampiran, dan pengujian Node |
 | `frontend/app/` | Komponen React, halaman Next.js, Route Handler API, dan tema Kamalaya |
 
 ## Migrasi data dan akun
@@ -164,7 +173,7 @@ cd frontend
 npm run build
 ```
 
-Gunakan runtime Node 20.9+ yang sama dengan launcher. Tes integrasi memulai server Symfony pada port 14182, menggunakan database sementara, dan menghentikannya setelah selesai. Versi komisi personal dan lifecycle reservasi lolos 655 pemeriksaan HTTP, tujuh tes timeline/pemilihan waktu, pemeriksaan sintaks PHP, dan build produksi Next.js. Cakupan baru meliputi komisi per terapis, isolasi antar terapis, riwayat tanggal berlaku, penolakan perubahan komisi lewat master/Settings, migrasi tarif lama, kedatangan idempotent, penolakan timestamp dari client, urutan datang/mulai/selesai, akses role/cabang, serta seluruh pemeriksaan akun, voucher, kas, Customer, dan CSV sebelumnya.
+Gunakan runtime Node 20.12+ yang sama dengan launcher. Tes integrasi memulai server Symfony pada port 14182, menggunakan database sementara, dan menghentikannya setelah selesai. Versi komisi personal dan lifecycle reservasi lolos 655 pemeriksaan HTTP, tujuh tes timeline/pemilihan waktu, pemeriksaan sintaks PHP, dan build produksi Next.js. Cakupan baru meliputi komisi per terapis, isolasi antar terapis, riwayat tanggal berlaku, penolakan perubahan komisi lewat master/Settings, migrasi tarif lama, kedatangan idempotent, penolakan timestamp dari client, urutan datang/mulai/selesai, akses role/cabang, serta seluruh pemeriksaan akun, voucher, kas, Customer, dan CSV sebelumnya.
 
 Pengujian MySQL menggunakan `KAMALAYA_TEST_DATABASE_URL` yang menunjuk database kosong tersendiri di loopback. Mode HTTP: `node backend/tests/integration.mjs --mysql`. Pengujian migrasi: `php backend/tests/mysql.php`, dengan nama database berawalan `test_presisios_`. Suite migrasi membuat database sementara dengan akhiran `_restore` dan `_rollback`, sehingga akun uji memerlukan izin membuat/menghapus database uji tersebut. Mode HTTP juga mengizinkan awalan `presisios_test_` atau `kamalaya_test_`. Jangan menggunakan database `presisi` untuk pengujian: koneksi operasional ditolak oleh guard test, dan proses HTTP test tidak memuat `.env.local` produksi. Password database uji tetap ditempatkan dalam environment lokal.
 

@@ -24,4 +24,11 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Build Next.js gagal.' }
     Set-Content -LiteralPath '.node-path.local' -Value $node
 } finally { Pop-Location }
+Push-Location (Join-Path $PSScriptRoot 'whatsapp')
+try {
+    $npmCommand = Get-Command npm.cmd -ErrorAction Stop
+    $npmCli = Join-Path (Split-Path $npmCommand.Source) 'node_modules/npm/bin/npm-cli.js'
+    & $node $npmCli ci --no-audit --no-fund
+    if ($LASTEXITCODE -ne 0) { throw 'Instalasi WhatsApp worker gagal.' }
+} finally { Pop-Location }
 Write-Host 'Instalasi selesai. Jalankan start.ps1 untuk membuka Kamalaya.'

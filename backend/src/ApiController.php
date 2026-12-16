@@ -36,7 +36,9 @@ class ApiController
             if (!in_array($path, ['bootstrap', 'setup', 'login'], true)) {
                 Database::check($user !== null, 'Silakan masuk kembali.', 401);
             }
-            if ($path === 'inventory' || str_starts_with($path,'inventory/')) {
+            if ($path === 'whatsapp' || str_starts_with($path,'whatsapp/')) {
+                $result = (new WhatsAppService($this->db,$this->operations))->dispatch($request,$path,$payload);
+            } elseif ($path === 'inventory' || str_starts_with($path,'inventory/')) {
                 $result = (new InventoryService($this->db,$this->operations))->dispatch($request,$path,$payload);
             } elseif ($path === 'branches' || str_starts_with($path,'branches/')) {
                 $result = (new BranchService($this->db,$this->operations))->dispatch($request,$path,$payload);

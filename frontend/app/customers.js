@@ -3,6 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import { Icon } from "./icons";
 import { voucherDate } from "./voucher-download";
+import {WhatsAppMessages} from "./whatsapp";
 
 const money = (value) =>
   new Intl.NumberFormat("id-ID", {
@@ -118,8 +119,9 @@ export function CustomerPicker({ api, branch, selected, onSelect }) {
   );
 }
 
-export default function Customers({ api, branch, editable = true }) {
-  const [selected, setSelected] = useState(null);
+export default function Customers({ api, branch, editable = true,initialCustomer=null,canWhatsApp=false }) {
+  const [selected, setSelected] = useState(initialCustomer);
+  useEffect(()=>{if(initialCustomer)setSelected(initialCustomer);},[initialCustomer]);
   const [creating, setCreating] = useState(false);
   const [revision, setRevision] = useState(0);
   return (
@@ -179,6 +181,7 @@ export default function Customers({ api, branch, editable = true }) {
             api={api}
             id={selected}
             editable={editable}
+            canWhatsApp={canWhatsApp}
           />
         ) : (
           <section className="panel customer-welcome">
@@ -256,7 +259,7 @@ function CreateCustomer({ api, branch, saved, cancel }) {
   );
 }
 
-function CustomerProfile({ api, id, editable }) {
+function CustomerProfile({ api, id, editable,canWhatsApp=false }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
@@ -341,6 +344,7 @@ function CustomerProfile({ api, id, editable }) {
           />
         </div>
       </section>
+      {canWhatsApp && <WhatsAppMessages key={`wa-${id}`} api={api} branch={data.customer.branch_id} customer={id} compact/>}
       {data.vouchers?.length > 0 && (
         <section className="panel">
           <div className="panel-head">

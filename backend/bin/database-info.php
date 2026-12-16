@@ -4,7 +4,7 @@ if (is_file(dirname(__DIR__).'/.env.local')) (new Symfony\Component\Dotenv\Doten
 try {
     $settings = App\DatabaseConnection::settings();
     if (in_array('--driver', $argv, true)) { echo $settings['driver']; exit; }
-    $pdo = App\DatabaseConnection::connect($settings);
+    $pdo = in_array('--initialize', $argv, true) ? (new App\Database())->pdo : App\DatabaseConnection::connect($settings);
     $pdo->query('SELECT 1')->fetchColumn();
     echo 'Database '.$settings['driver'].' terhubung.'.PHP_EOL;
 } catch (Throwable $error) {

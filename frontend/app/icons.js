@@ -1,4 +1,5 @@
 const paths = {
+  message: "M21 11a9 9 0 0 1-9 9c-2 0-3-1-4-1l-6 2 2-6c-1-1-1-2-1-4a9 9 0 1 1 18 0 M8 8h8 M8 12h6",
   box: "M3 7l9-4 9 4-9 4z M3 7v10l9 4 9-4V7 M12 11v10 M7 5l9 4",
   grid: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   activity: "M3 12h4l3-8 4 16 3-8h4",

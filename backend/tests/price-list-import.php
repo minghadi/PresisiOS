@@ -37,6 +37,8 @@ $db->pdo->exec('INSERT INTO branch_service_prices VALUES(1,2,77777,1,2,NULL); IN
 $logoBytes=file_get_contents(dirname(__DIR__,2).'/frontend/public/logo.png');
 $db->run('UPDATE branches SET logo_data=?,version=2 WHERE id=1',['chunked:image/png:'.hash('sha256',$logoBytes)]);
 $chunk=$db->prepare('INSERT INTO branch_logo_chunks VALUES(1,0,?)');$chunk->bindValue(1,$logoBytes,PDO::PARAM_LOB);$chunk->execute();
+require __DIR__.'/whatsapp-fixture.php';
+$waFixture=seedWhatsAppFixture($db->pdo,1,1);
 $before = $db->rows('SELECT * FROM services ORDER BY id');
 $booking = $db->one('SELECT * FROM bookings WHERE id=1');
 $db->pdo->exec("CREATE TRIGGER price_import_failure BEFORE INSERT ON services WHEN NEW.name='Thai Massage' BEGIN SELECT RAISE(ABORT,'Fixture import failure'); END");
@@ -58,6 +60,9 @@ verify($db->one('SELECT price FROM products WHERE id=1')['price'] === 75000 && $
 verify($db->one('SELECT price FROM branch_service_prices WHERE branch_id=1 AND service_id=2')['price']===77777,'Branch service price survives shared price-list import.');
 verify($db->one('SELECT price FROM branch_product_prices WHERE branch_id=1 AND product_id=1')['price']===77000,'Branch product price retained.');
 verify($db->one('SELECT chunk_data FROM branch_logo_chunks WHERE branch_id=1')['chunk_data']===$logoBytes,'Branch image bytes retained.');
+verify($db->one('SELECT body FROM whatsapp_messages WHERE id=302')['body']==='Tanya reservasi 日本','WhatsApp messages survive price-list import.');
+verify($db->one('SELECT direction,recipient_phone FROM whatsapp_messages WHERE id=303')===['direction'=>'outgoing','recipient_phone'=>'628120000'],'Outgoing messages and recipient survive price-list import.');
+verify($db->one('SELECT value_data FROM whatsapp_auth WHERE account_id=301')['value_data']===$waFixture['auth'],'Encrypted WhatsApp auth bytes preserved.');
 $ids = $db->rows('SELECT id,name,duration,price FROM services WHERE deleted_at IS NULL ORDER BY id');
 $repeat = PriceListImport::replace($db,$items,['file'=>'fixture']);
 verify($ids === $db->rows('SELECT id,name,duration,price FROM services WHERE deleted_at IS NULL ORDER BY id'),'Repeated import preserves IDs without duplicate services.');

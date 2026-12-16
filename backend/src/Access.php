@@ -11,6 +11,8 @@ class Access
         'queue_order' => ['Urutan giliran terapis', ['kasir' => 2]],
         'reservations' => ['Reservasi & alokasi terapis', ['kasir' => 2]],
         'customers' => ['Customer & catatan kunjungan', ['manager' => 2, 'kasir' => 2]],
+        'whatsapp' => ['WhatsApp · pesan masuk & keluar', ['manager'=>1,'kasir'=>1]],
+        'whatsapp_connect' => ['WhatsApp · koneksi dan QR', ['manager'=>2]],
         'pos' => ['POS kasir & pembayaran reservasi', ['kasir' => 2]],
         'vouchers' => ['Penjualan Gift Voucher', ['kasir' => 2]],
         'team' => ['Jadwal & tim', ['kasir' => 1]],

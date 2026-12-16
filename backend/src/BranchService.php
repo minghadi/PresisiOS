@@ -62,6 +62,11 @@ final class BranchService
             $this->db->run('DELETE FROM login_attempts WHERE substr("key",-length(?))=?',[$suffix,$suffix]);
         }
         foreach ([
+            'DELETE FROM whatsapp_message_parts WHERE message_id IN (SELECT id FROM whatsapp_messages WHERE branch_id=?)',
+            'DELETE FROM whatsapp_messages WHERE branch_id=?',
+            'DELETE FROM whatsapp_contacts WHERE account_id IN (SELECT id FROM whatsapp_accounts WHERE branch_id=?)',
+            'DELETE FROM whatsapp_auth WHERE account_id IN (SELECT id FROM whatsapp_accounts WHERE branch_id=?)',
+            'DELETE FROM whatsapp_accounts WHERE branch_id=?',
             'DELETE FROM customer_note_changes WHERE customer_id IN (SELECT id FROM customers WHERE branch_id=?)',
             'DELETE FROM payments WHERE booking_id IN (SELECT id FROM bookings WHERE branch_id=?)',
             'DELETE FROM discounts WHERE booking_id IN (SELECT id FROM bookings WHERE branch_id=?)',

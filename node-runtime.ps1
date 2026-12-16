@@ -7,8 +7,8 @@ function Resolve-KamalayaNode([string] $NodePath) {
     foreach ($candidate in $candidates) {
         if ($candidate -and (Test-Path -LiteralPath $candidate)) {
             $version = & $candidate -p 'process.versions.node'
-            if ($LASTEXITCODE -eq 0 -and [version]$version -ge [version]'20.9.0') { return $candidate }
+            if ($LASTEXITCODE -eq 0 -and [version]$version -ge [version]'20.12.0') { return $candidate }
         }
     }
-    throw 'Node.js >=20.9 diperlukan. Gunakan -NodePath dengan path node.exe yang sesuai.'
+    throw 'Node.js >=20.12 diperlukan. Gunakan -NodePath dengan path node.exe yang sesuai.'
 }

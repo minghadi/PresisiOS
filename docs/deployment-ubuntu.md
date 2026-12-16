@@ -1,0 +1,354 @@
+# Deployment Kamalaya / PresisiOS di Ubuntu
+
+Disusun 16 Desember 2026 berdasarkan source aplikasi lokal. Contoh memakai Ubuntu Server 24.04 LTS amd64, domain `ops.example.com`, dan direktori aplikasi `/srv/presisios`. Ganti domain, password, nama pengguna SSH, serta versi rilis sebelum menjalankan perintah. Konfigurasi ini belum dijalankan pada server Ubuntu; lakukan uji pada staging dengan salinan database sebelum cutover.
+
+## 1. Susunan layanan dan kesiapan rilis
+
+```text
+Browser -- HTTPS --> Nginx :443
+                       |-- /api/* --> PHP-FPM --> Symfony --> MariaDB
+                       |-- lainnya --> Next.js :4180 (loopback)
+
+WhatsApp worker (systemd) --> Baileys / WhatsApp + MariaDB
+```
+
+Contoh ini meneruskan `/api/*` langsung dari Nginx ke PHP-FPM. Route Handler proxy Next.js tetap ada pada source, tetapi tidak dilewati oleh permintaan browser produksi. Symfony menerima HTTPS serta IP klien langsung dari Nginx; port backend 4182 tidak digunakan. Next.js tetap diperlukan sebagai server Node, karena aplikasi memiliki route dinamis.
+
+Untuk kapasitas awal, 2 vCPU dan RAM 4 GB merupakan titik awal perencanaan, bukan hasil benchmark. Ukuran disk mengikuti pertumbuhan database dan media WhatsApp. Pantau penggunaan lalu sesuaikan kapasitas.
+
+Periksa kondisi source berikut sebelum membuat rilis:
+
+- Gunakan commit rilis yang sudah memuat fitur WhatsApp dua arah, pengecualian grup, dan tampilan balon Customer dengan pesan terbaru di atas. Pastikan folder `whatsapp/` serta migrasinya ikut pada checkout. File environment, dependency, build Windows, database, dan master key tetap di luar Git.
+- `backend/src/Kernel.php` membatasi trusted hosts ke localhost. Tambahkan domain produksi seperti pada langkah 6.
+- Penyimpanan API key **Firecrawl, Apify, dan Bright Data** melalui menu Integrasi API masih menggunakan `powershell.exe`/Windows DPAPI pada `AiService::integration()`. Untuk menyediakan pengelolaan ketiga key tersebut di Ubuntu, implementasinya perlu dipindahkan ke enkripsi yang mendukung Linux. Chat AI/Content Studio memakai `OPENAI_API_KEY` dari environment dan tidak memakai jalur DPAPI tersebut.
+- Worker WhatsApp sudah memiliki jalur Linux: master key `master-key.bin`, direktori privat, dan permission file terbatas. Key DPAPI Windows tidak bisa langsung dipakai sebagai file key Linux. Rencana paling sederhana adalah putuskan perangkat Windows sebelum backup final, kemudian scan ulang QR di Ubuntu. Pesan bisnis yang sudah tersimpan tetap ikut backup.
+
+`start.ps1` dan `install.ps1` adalah launcher lokal Windows. Pada Ubuntu, gunakan instalasi berikut serta systemd; server Symfony dijalankan melalui PHP-FPM.
+
+## 2. Paket sistem dan Node.js
+
+Jalankan sebagai pengguna SSH yang memiliki sudo. Pastikan DNS A/AAAA domain menunjuk ke server yang benar sebelum pengurusan sertifikat.
+
+```bash
+sudo apt update
+sudo apt install -y nginx mariadb-server git curl ca-certificates unzip xz-utils composer \
+  php8.3-cli php8.3-fpm php8.3-mysql php8.3-sqlite3 php8.3-pgsql \
+  php8.3-mbstring php8.3-curl php8.3-xml php8.3-zip php8.3-gd
+sudo timedatectl set-timezone Asia/Jakarta
+```
+
+`pdo_sqlite` dan `pdo_pgsql` tetap dipasang karena saat ini merupakan requirement Composer, meskipun database produksi memakai protokol MySQL. Contoh memakai MariaDB yang kompatibel dengan koneksi `mysql://` aplikasi.
+
+Gunakan Node.js 24 LTS. Berikut contoh instalasi binary resmi untuk **amd64/x64**; pilih versi patch 24 LTS yang tersedia di situs Node.js ketika melakukan deployment. Versi contoh yang ditemukan saat penyusunan adalah `v24.24.0`.
+
+```bash
+KAMALAYA_NODE_VERSION=v24.24.0
+mkdir -p /tmp/kamalaya-node-install
+cd /tmp/kamalaya-node-install
+curl -fSLO "https://nodejs.org/dist/${KAMALAYA_NODE_VERSION}/node-${KAMALAYA_NODE_VERSION}-linux-x64.tar.xz"
+curl -fSLO "https://nodejs.org/dist/${KAMALAYA_NODE_VERSION}/SHASUMS256.txt"
+sha256sum --check --ignore-missing SHASUMS256.txt
+```
+
+Lanjutkan hanya jika pemeriksaan checksum sukses:
+
+```bash
+sudo tar -xJf "node-${KAMALAYA_NODE_VERSION}-linux-x64.tar.xz" \
+  -C /usr/local --strip-components=1 --no-same-owner
+/usr/local/bin/node --version
+/usr/local/bin/npm --version
+php --version
+```
+
+Contoh systemd di bawah memakai `/usr/local/bin/node`. Sesuaikan path tersebut jika Node dipasang dengan metode lain. Jangan menyalin `node_modules` atau `.next` dari Windows; install dan build ulang di Linux.
+
+## 3. Pengguna aplikasi dan source
+
+```bash
+sudo adduser --system --group --home /srv/kamalaya --shell /bin/bash kamalaya
+sudo install -d -o kamalaya -g kamalaya -m 0755 /srv/presisios
+sudo install -d -o kamalaya -g kamalaya -m 0700 /var/lib/kamalaya/whatsapp
+sudo install -d -o kamalaya -g kamalaya -m 0700 /var/lib/kamalaya/sessions
+sudo install -d -o kamalaya -g kamalaya -m 0750 /var/log/kamalaya
+sudo install -d -o root -g root -m 0700 /var/backups/kamalaya
+sudo -u kamalaya git clone https://github.com/minghadi/PresisiOS.git /srv/presisios
+```
+
+Jika repository privat, gunakan deploy key dengan akses baca. Jangan memasukkan token ke URL Git. Setelah clone, checkout commit/tag rilis yang sudah memuat WhatsApp; jangan meneruskan panduan ini dengan source yang belum memuat folder `whatsapp/` dan opsi `database-info.php --initialize`.
+
+```bash
+sudo -u kamalaya git -C /srv/presisios rev-parse HEAD
+```
+
+## 4. Database dan pemindahan data
+
+Masuk ke SQL administrator:
+
+```bash
+sudo mariadb
+```
+
+Buat database serta akun khusus aplikasi. Ganti password contoh dengan password produksi baru; gunakan URL encoding saat memasukkannya ke `DATABASE_URL`.
+
+```sql
+CREATE DATABASE presisi CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
+CREATE USER 'presisi'@'127.0.0.1' IDENTIFIED BY 'GANTI_PASSWORD_PRODUKSI';
+GRANT ALL PRIVILEGES ON presisi.* TO 'presisi'@'127.0.0.1';
+EXIT;
+```
+
+Hak diberikan hanya pada database aplikasi. Kode saat ini memeriksa/memperbarui skema secara otomatis, sehingga akun aplikasi memerlukan hak DDL dan TRIGGER pada database tersebut. Biarkan database hanya mendengarkan jaringan lokal; jangan membuka port 3306 ke internet.
+
+Untuk membawa data operasional Windows:
+
+1. Siapkan staging terlebih dahulu. Saat cutover final, hentikan pencatatan pada aplikasi Windows dan putuskan perangkat WhatsApp cabang jika sudah terhubung.
+2. Unduh backup `.sql` terbaru melalui **Settings → Backup data**. Backup Git/source saja tidak memuat data.
+3. Pindahkan SQL melalui SSH/SCP ke lokasi privat pada server. Simpan sebagai `/var/backups/kamalaya/predeploy.sql`, dimiliki root dengan mode `0600`.
+4. Impor ke database `presisi` yang masih kosong, sebelum menjalankan inisialisasi aplikasi:
+
+```bash
+sudo sh -c 'mariadb presisi < /var/backups/kamalaya/predeploy.sql'
+```
+
+Jangan mengimpor backup penuh ke database yang sudah berisi data. Untuk instalasi baru tanpa data lama, lewati impor. Sesudah inisialisasi, aplikasi akan meminta setup Owner pertama.
+
+Jika backup masih membawa auth WhatsApp terenkripsi dari Windows, gunakan **Putuskan perangkat** pada setiap koneksi yang diimpor sebelum mencoba menghubungkannya di Linux. Worker dapat membersihkan auth tanpa mendekripsinya; sesudah status terputus, pilih Hubungkan dan scan ulang. Jangan menjalankan koneksi Windows dan Ubuntu untuk nomor cabang yang sama pada saat cutover.
+
+## 5. Environment, dependency, dan build
+
+Buat file `/srv/presisios/backend/.env.local` sebagai berikut:
+
+```dotenv
+APP_ENV=prod
+APP_DEBUG=0
+APP_SECRET='GANTI_DENGAN_RANDOM_SECRET'
+DATABASE_URL='mysql://presisi:PASSWORD_YANG_SUDAH_URL_ENCODED@127.0.0.1:3306/presisi'
+FRONTEND_ORIGIN='https://ops.example.com'
+WHATSAPP_DATA_DIR='/var/lib/kamalaya/whatsapp'
+WHATSAPP_MAX_MEDIA_MB=25
+# Opsional untuk Chat AI / Content Studio:
+# OPENAI_API_KEY='ISI_API_KEY_SERVER'
+```
+
+Gunakan hasil `openssl rand -hex 32` sebagai APP_SECRET. Domain pada FRONTEND_ORIGIN harus tepat, tanpa slash terakhir. Jangan menambahkan awalan `NEXT_PUBLIC_` pada credential database/API key.
+
+```bash
+sudo chown kamalaya:kamalaya /srv/presisios/backend/.env.local
+sudo chmod 0600 /srv/presisios/backend/.env.local
+sudo -u kamalaya mkdir -p /srv/presisios/backend/var
+```
+
+Pasang dependency sebagai user aplikasi:
+
+```bash
+sudo -u kamalaya bash -c 'cd /srv/presisios/backend && composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction'
+sudo -u kamalaya bash -c 'cd /srv/presisios/backend && composer check-platform-reqs --no-dev'
+sudo -u kamalaya bash -c 'cd /srv/presisios/frontend && PATH=/usr/local/bin:/usr/bin:/bin npm ci --no-audit --no-fund'
+sudo -u kamalaya bash -c 'cd /srv/presisios/frontend && PATH=/usr/local/bin:/usr/bin:/bin npm run build'
+sudo -u kamalaya bash -c 'cd /srv/presisios/whatsapp && PATH=/usr/local/bin:/usr/bin:/bin npm ci --omit=dev --no-audit --no-fund'
+sudo -u kamalaya php /srv/presisios/backend/bin/database-info.php --initialize
+```
+
+`--initialize` adalah mekanisme skema aplikasi ini. Repository tidak memakai Doctrine Migrations; jangan menggantinya dengan perintah Doctrine yang tidak tersedia. Backup database dahulu sebelum inisialisasi versi baru pada database yang telah dipakai.
+
+## 6. Domain Symfony, cache, dan PHP-FPM
+
+Pada `/srv/presisios/backend/src/Kernel.php`, tambahkan domain pada konfigurasi `trusted_hosts` dan pertahankan localhost untuk pemeriksaan internal:
+
+```php
+'trusted_hosts' => ['^localhost$', '^127\\.0\\.0\\.1$', '^ops\\.example\\.com$'],
+```
+
+Sesuaikan regex dengan domain sungguhan dan masukkan konfigurasi ini ke rilis. Selanjutnya bangun cache:
+
+```bash
+sudo -u kamalaya php /srv/presisios/backend/bin/console cache:clear --env=prod --no-debug
+sudo -u kamalaya php /srv/presisios/backend/bin/console cache:warmup --env=prod --no-debug
+```
+
+Buat `/etc/php/8.3/fpm/pool.d/kamalaya.conf`:
+
+```ini
+[kamalaya]
+user = kamalaya
+group = kamalaya
+listen = /run/php/kamalaya.sock
+listen.owner = www-data
+listen.group = www-data
+listen.mode = 0660
+pm = dynamic
+pm.max_children = 5
+pm.start_servers = 2
+pm.min_spare_servers = 1
+pm.max_spare_servers = 3
+clear_env = yes
+catch_workers_output = yes
+request_terminate_timeout = 90s
+php_admin_value[memory_limit] = 256M
+php_admin_value[max_execution_time] = 90
+php_admin_value[post_max_size] = 4M
+php_admin_value[session.save_path] = /var/lib/kamalaya/sessions
+php_admin_flag[display_errors] = off
+php_admin_flag[log_errors] = on
+php_admin_value[error_log] = /var/log/kamalaya/php-error.log
+```
+
+```bash
+sudo php-fpm8.3 -t
+sudo systemctl enable --now mariadb php8.3-fpm nginx
+sudo systemctl reload php8.3-fpm
+```
+
+## 7. systemd untuk Next.js dan WhatsApp
+
+Buat `/etc/systemd/system/kamalaya-web.service`:
+
+```ini
+[Unit]
+Description=Kamalaya Next.js
+After=network.target
+
+[Service]
+Type=simple
+User=kamalaya
+Group=kamalaya
+WorkingDirectory=/srv/presisios/frontend
+Environment=NODE_ENV=production
+ExecStart=/usr/local/bin/node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 4180
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Buat `/etc/systemd/system/kamalaya-whatsapp.service`:
+
+```ini
+[Unit]
+Description=Kamalaya WhatsApp Baileys
+Wants=network-online.target
+After=network-online.target mariadb.service
+
+[Service]
+Type=simple
+User=kamalaya
+Group=kamalaya
+WorkingDirectory=/srv/presisios/whatsapp
+Environment=NODE_ENV=production
+ExecStart=/usr/local/bin/node src/worker.mjs
+Restart=always
+RestartSec=5
+TimeoutStopSec=120
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Worker membaca `backend/.env.local` secara langsung. Symfony dan worker memakai lokasi WHATSAPP_DATA_DIR yang sama agar QR/status health dapat dibaca. Gunakan satu worker untuk database ini; MySQL advisory lock juga mencegah worker ganda.
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now kamalaya-web kamalaya-whatsapp
+```
+
+## 8. Nginx dan HTTPS
+
+Buat `/etc/nginx/sites-available/kamalaya`:
+
+```nginx
+server {
+    listen 80;
+    server_name ops.example.com;
+    client_max_body_size 4m;
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options DENY always;
+    add_header Referrer-Policy same-origin always;
+
+    location ^~ /api/ {
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /srv/presisios/backend/public/index.php;
+        fastcgi_param SCRIPT_NAME /index.php;
+        fastcgi_param DOCUMENT_ROOT /srv/presisios/backend/public;
+        fastcgi_read_timeout 90s;
+        fastcgi_pass unix:/run/php/kamalaya.sock;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:4180;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_read_timeout 90s;
+    }
+}
+```
+
+Semua API diarahkan hanya ke front controller. Tidak ada root web yang mengekspos `.env.local`, `backend/var`, source, atau file SQL. Ukuran request mendukung upload logo JSON/base64; server aplikasi tetap memberlakukan batasnya sendiri.
+
+```bash
+sudo ln -s /etc/nginx/sites-available/kamalaya /etc/nginx/sites-enabled/kamalaya
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+Pasang Certbot sesuai [petunjuk resmi Nginx](https://certbot.eff.org/instructions?ws=nginx&os=snap). Untuk server baru yang belum memasang Certbot, contoh instalasi snap:
+
+```bash
+sudo apt install -y snapd
+sudo snap install --classic certbot
+sudo /snap/bin/certbot --nginx -d ops.example.com --redirect
+sudo /snap/bin/certbot renew --dry-run
+```
+
+Pastikan DNS dan akses port 80/443 benar. Jika memakai UFW, izinkan akses SSH sesuai port yang digunakan dan profil Nginx Full sebelum mengaktifkan aturan firewall. Jangan membuka 4180 atau 3306 ke publik. Selesaikan HTTPS sebelum login/pencatatan operasional. Setelah Certbot mengubah server block ke TLS, `fastcgi_params` meneruskan status HTTPS; pengaturan session `cookie_secure=auto` aplikasi akan menghasilkan cookie Secure.
+
+## 9. Pemeriksaan sebelum cutover
+
+```bash
+sudo nginx -t
+sudo systemctl status kamalaya-web kamalaya-whatsapp php8.3-fpm mariadb --no-pager
+curl -I https://ops.example.com/
+curl -i https://ops.example.com/api/bootstrap
+sudo journalctl -u kamalaya-web -u kamalaya-whatsapp -n 50 --no-pager
+sudo stat /var/lib/kamalaya/whatsapp/worker-health.json
+```
+
+Pada database hasil restore, bootstrap harus `200` dengan `setup_required:false`. Jika meminta setup padahal database lama seharusnya telah dipindah, periksa DATABASE_URL/import sebelum membuat akun baru.
+
+Uji login, cabang dan role, layanan/harga, reservasi, pembayaran, upload logo, unduhan voucher, serta backup pada staging. Periksa cookie session melalui browser: HttpOnly, SameSite=Strict, dan Secure. Setelah itu, pilih cabang → WhatsApp → Hubungkan → scan QR dari ponsel cabang. Pastikan pesan pribadi masuk dan keluar tersimpan dan tertaut ke Customer, sedangkan pesan grup diabaikan. QR serta log koneksi harus berfungsi setelah restart service.
+
+Saat cutover, jadikan Ubuntu satu-satunya tempat pencatatan. Pisahkan data uji staging dari database produksi. Jangan menjalankan suite pengujian dengan DATABASE_URL operasional; test MySQL menggunakan database terpisah dengan nama yang diizinkan guard.
+
+## 10. Backup, pembaruan, dan pemulihan
+
+Backup produksi mencakup SQL seluruh tabel (termasuk trigger dan binary), `backend/.env.local`, `/var/lib/kamalaya/whatsapp/master-key.bin`, dan antrean privat WhatsApp. Direktori key harus persisten saat mengganti source/rilis. Simpan backup secara privat di luar server dan uji restore ke database kosong.
+
+Contoh dump SQL ke direktori root privat:
+
+```bash
+sudo sh -c 'umask 077
+set -C
+mariadb-dump --single-transaction --triggers --routines --events --hex-blob presisi > "/var/backups/kamalaya/presisi-$(date -u +%Y%m%dT%H%M%SZ).sql"'
+```
+
+Contoh memakai nama berwaktu dan menolak menimpa file yang sudah ada. Untuk snapshot yang memuat antrean disk dan database pada satu titik, lakukan saat maintenance dengan pencatatan serta worker dihentikan. Salinan SQL saja tidak memuat master key; tanpa key tersebut auth WhatsApp tidak dapat dipulihkan dan nomor perlu dipasangkan ulang.
+
+Saat merilis versi berikutnya: simpan backup, hentikan penulisan/worker pada maintenance, checkout commit rilis yang ditinjau, jalankan Composer/npm ci, inisialisasi skema, warmup cache, dan build Next.js. Hentikan `kamalaya-web` sebelum mengubah `.next`; jangan membangun di atas build yang sedang dilayani. Jalankan kembali layanan dan ulangi pemeriksaan login/API. Jika PHP source berubah, reload PHP-FPM untuk memperbarui OPcache.
+
+Rollback source tidak otomatis mengembalikan perubahan skema/data. Jika restore diperlukan, hentikan penulisan, pulihkan SQL ke database kosong dan state privat yang sesuai, lalu arahkan environment ke hasil restore serta verifikasi sebelum membuka akses.
+
+## Rujukan
+
+- [Symfony 7.4: deployment](https://symfony.com/doc/7.4/deployment.html) dan [konfigurasi web server/PHP-FPM](https://symfony.com/doc/7.4/setup/web_server_configuration.html).
+- [Next.js: self-hosting](https://nextjs.org/docs/app/guides/self-hosting).
+- [Node.js: download resmi](https://nodejs.org/en/download) dan [status rilis LTS](https://nodejs.org/en/about/previous-releases).
+- [Ubuntu: instalasi Nginx](https://ubuntu.com/server/docs/how-to/web-services/install-nginx/) dan [PHP](https://ubuntu.com/server/docs/how-to/web-services/install-php/).
+- [Certbot: Nginx](https://certbot.eff.org/instructions?ws=nginx&os=snap).

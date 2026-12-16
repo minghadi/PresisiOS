@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { verifyInventoryAndTimes } from './inventory-times.mjs';
 import { verifyBranchProfiles } from './branch-profiles.mjs';
+import {verifyWhatsApp} from './whatsapp-http.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,12 +21,13 @@ if (postgres || mysql) {
   assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname) && /^\/(?:(?:kamalaya|presisios)_test_|test_presisios_)[a-z0-9_]+$/.test(parsed.pathname), 'HTTP tests only allow a dedicated test database on loopback.');
   execFileSync('php', ['-r', `require 'vendor/autoload.php'; $db=new App\\Database(false); if($db->one($db->isMySql()?"SELECT count(*) n FROM information_schema.tables WHERE table_schema=DATABASE()":"SELECT count(*) n FROM pg_tables WHERE schemaname='public'")['n']!==0) throw new RuntimeException('Test database must be empty');`], {cwd:backend,env:{...process.env,DATABASE_URL:testUrl}});
 }
-const env = { ...process.env, APP_ENV: 'test', DATABASE_URL: testUrl, DATABASE_PATH: join(dir, 'test.sqlite3'), KAMALAYA_TEST_CLOCK: '2026-11-26T11:00:00', OPENAI_API_KEY: '', ...(uiMode ? { FRONTEND_ORIGIN: 'http://localhost:14180' } : {}) };
+const env = { ...process.env, APP_ENV: 'test', DATABASE_URL: testUrl, DATABASE_PATH: join(dir, 'test.sqlite3'), WHATSAPP_DATA_DIR:join(dir,'whatsapp'), KAMALAYA_TEST_CLOCK: '2026-11-26T11:00:00', OPENAI_API_KEY: '', ...(uiMode ? { FRONTEND_ORIGIN: 'http://localhost:14180' } : {}) };
 const port = 14182;
 const server = spawn('php', ['-S', `127.0.0.1:${port}`, '-t', 'public', 'public/index.php'], { cwd: backend, env, windowsHide: true, stdio: ['ignore','ignore','pipe'] });
 let serverLog = '';
 server.stderr.on('data', value => { serverLog = (serverLog + value.toString()).slice(-12000); });
 let frontend;
+let whatsappWorker;
 async function stopChild(child) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
   const stopped = new Promise(resolve => child.once('exit', resolve));
@@ -655,6 +657,7 @@ try {
   access=await owner('access',{revision:access.revision,values:initialAccess});
   await owner('master', { kind: 'user', id: 1, name: 'Owner', email: 'owner@example.test', role: 'owner', active: false }, 400);
   await verifyBranchProfiles({owner,kasir,manager,client});
+  await verifyWhatsApp({owner,kasir,manager,client,sql,mysql,directory:env.WHATSAPP_DATA_DIR});
   await owner('logout', {}); await owner('state', undefined, 401);
   await owner('login', { email: 'owner@example.test', password: 'wrong' }, 401);
   await owner('login', { email: 'owner@example.test', password: 'Test-password-123' });
@@ -676,6 +679,9 @@ try {
   assert.equal(verdict, 'QC gates passed');
   console.log(`Passed ${checks} HTTP checks against Symfony (${mysql ? 'MySQL' : postgres ? 'PostgreSQL' : 'SQLite'}). Isolated database only.`);
   if (uiMode) {
+    if(mysql && process.argv.includes('--whatsapp-worker')){
+      whatsappWorker=spawn(process.execPath,['src/worker.mjs'],{cwd:resolve(backend,'../whatsapp'),env,windowsHide:true,stdio:'ignore'});
+    }
     frontend = spawn(process.execPath, ['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','14180'], { cwd: resolve(backend,'../frontend'), env: { ...env, KAMALAYA_API_URL: `http://127.0.0.1:${port}` }, windowsHide: true, stdio: 'ignore' });
     const throughNext = client(14180);
     for (let i=0;i<80;i++) { try { await throughNext('bootstrap'); break; } catch(error) { if(i===79) throw error; await wait(200); } }
@@ -695,6 +701,7 @@ try {
   console.error(serverLog);
   throw error;
 } finally {
+  await stopChild(whatsappWorker);
   await stopChild(frontend);
   await stopChild(server);
   rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

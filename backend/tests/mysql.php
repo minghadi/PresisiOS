@@ -57,6 +57,8 @@ $insert->execute(["Apostrophe ' and slash \\ and newline\n日本"]);
 $pdo->exec("INSERT INTO users(id,name,email,password,role,branch_id) VALUES(43,'Kasir fixture','cashier@example.test','!fixture','kasir',7);
 INSERT INTO inventory_items(id,branch_id,name,unit) VALUES(201,7,'Minyak 日本','liter');
 INSERT INTO inventory_movements(id,request_key,payload_hash,branch_id,item_id,direction,quantity_milli,day,pic_id,pic_name,item_name,unit,note,created_by,created_at) VALUES(202,'fixture-stock','fixture-hash',7,201,'in',1250,'2026-12-13',43,'Kasir fixture','Minyak 日本','liter','Fixture',41,'2026-12-13T12:05:00');");
+require __DIR__.'/whatsapp-fixture.php';
+$waFixture=seedWhatsAppFixture($pdo);
 PostgresTransfer::snapshot($sourcePath, $root.'/snapshot.sqlite3');
 $snapshot = PostgresTransfer::sqlite($root.'/snapshot.sqlite3');
 $_ENV['DATABASE_URL'] = $url;
@@ -73,8 +75,8 @@ finally {
     if ($previousEnvironment === null) unset($_ENV['APP_ENV']); else $_ENV['APP_ENV'] = $previousEnvironment;
 }
 $report = MySqlTransfer::copy($target, $root.'/snapshot.sqlite3');
-check(count($report) === 35, 'All 35 tables verified.');
-check(count(array_filter($report, fn($item) => $item['rows'] > 0)) === 35, 'Every table covered by fixtures.');
+check(count($report) === 40, 'All 40 tables verified.');
+check(count(array_filter($report, fn($item) => $item['rows'] > 0)) === 40, 'Every table covered by fixtures.');
 check($target->one('SELECT logo_data,version FROM branches WHERE id=7') === ['logo_data'=>$logo,'version'=>4],'Branch logo and revision retained.');
 check($target->one('SELECT deleted_at FROM branches WHERE id=8')['deleted_at']==='2026-12-13T12:05:00','Archived branch retained through transfer.');
 check($target->one('SELECT price FROM branch_service_prices WHERE branch_id=7 AND service_id=70')['price'] === 125000,'Branch service price retained.');
@@ -82,6 +84,7 @@ check($target->one('SELECT price FROM branch_product_prices WHERE branch_id=7 AN
 check($target->one('SELECT customer_arrived_at FROM bookings WHERE id=101')['customer_arrived_at'] === '2026-12-13T10:58:00', 'Timestamps retained.');
 check($target->one('SELECT wash_at FROM bookings WHERE id=101')['wash_at'] === '2026-12-13T10:59:00', 'Cuci timestamp retained.');
 check($target->one('SELECT expires_on FROM gift_vouchers WHERE id=90')['expires_on'] === '2027-06-30','Voucher expiry retained.');
+check($target->one('SELECT direction,sender_phone,recipient_phone FROM whatsapp_messages WHERE id=303') === ['direction'=>'outgoing','sender_phone'=>'628999999999','recipient_phone'=>'628120000'],'Outgoing direction and both phone identities survive transfer.');
 foreach ([null,101] as $id) check($target->one('SELECT count(*) n FROM customer_note_changes WHERE booking_id IS NOT DISTINCT FROM ?', [$id])['n'] === 1, 'Null-safe note selector.');
 check($target->one('SELECT sum(amount) n FROM payments')['n'] === 120000, 'Aggregate money retains JSON integer type.');
 try { MySqlTransfer::copy($target, $root.'/snapshot.sqlite3'); throw new LogicException('Nonempty import unexpectedly allowed.'); }
@@ -114,10 +117,11 @@ check(!$second->writing, 'Transaction releases write lock.');
 $backup = $root.'/backup.sql';
 MySqlTransfer::backup($target, $backup);
 check(str_starts_with(file_get_contents($backup), '-- Kamalaya MySQL backup.'), 'SQL backup produced.');
+check(str_contains(file_get_contents($backup),'SET @kamalaya_backup_blob=CONCAT('),'Large WhatsApp auth records use packet-sized backup statements.');
 $admin = DatabaseConnection::connect($target->connection);
 $created = [];
 try {
-    foreach (['_restore','_rollback','_legacy'] as $suffix) {
+    foreach (['_restore','_rollback','_legacy','_incoming'] as $suffix) {
         $name = $databaseName.$suffix;
         $admin->exec('CREATE DATABASE "'.$name.'" CHARACTER SET utf8mb4 COLLATE utf8mb4_bin');
         $created[] = $name;
@@ -131,6 +135,15 @@ try {
     check(trim($statement)==='','Backup statements fully consumed.');
     check(MySqlTransfer::compare($snapshot, $restored) === $report, 'Restored SQL backup preserves all columns, binary credentials and Unicode.');
     $restored = null;
+    PostgresTransfer::snapshot($sourcePath,$root.'/incoming-only.sqlite3');
+    $incomingSource=new PDO('sqlite:'.$root.'/incoming-only.sqlite3');$incomingSource->exec('DELETE FROM whatsapp_messages WHERE id=303');$incomingSource->exec('ALTER TABLE whatsapp_messages DROP COLUMN direction');$incomingSource=null;
+    $_ENV['DATABASE_URL']=preg_replace('~/'.preg_quote($databaseName,'~').'(?=\\?|$)~','/'.$databaseName.'_incoming',$url);
+    $incomingTarget=new Database(false);MySqlTransfer::copy($incomingTarget,$root.'/incoming-only.sqlite3');
+    check($incomingTarget->one("SELECT direction FROM whatsapp_messages WHERE id=302")['direction']==='incoming','Legacy WhatsApp source defaults to incoming without rewriting its fields.');
+    $incomingTarget->pdo->exec("UPDATE whatsapp_messages SET direction='outgoing' WHERE id=302");
+    try{MySqlTransfer::compare(PostgresTransfer::sqlite($root.'/incoming-only.sqlite3'),$incomingTarget->pdo);throw new LogicException('Legacy source accepted outgoing target');}
+    catch(RuntimeException $error){check(str_contains($error->getMessage(),'pesan keluar'),'Legacy comparison refuses an outgoing target.');}
+    $incomingTarget=null;$_ENV['DATABASE_URL']=$url;
     foreach (Database::IDENTITY_TABLES as $table) {
         $max = $target->one('SELECT coalesce(max(id),0) n FROM "'.$table.'"')['n'];
         $next = $target->one('SELECT auto_increment n FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?', [$table])['n'];
@@ -145,18 +158,20 @@ try {
     $legacySource->exec('ALTER TABLE bookings DROP COLUMN wash_at');
     $legacySource->exec('ALTER TABLE gift_vouchers DROP COLUMN expires_on');
     $legacySource->exec("DROP TRIGGER customer_notes_no_delete; CREATE TRIGGER customer_notes_no_delete BEFORE DELETE ON customer_note_changes BEGIN SELECT RAISE(ABORT,'Log catatan tidak dapat dihapus'); END;");
+    $legacySource->exec('DROP TABLE whatsapp_message_parts; DROP TABLE whatsapp_messages; DROP TABLE whatsapp_contacts; DROP TABLE whatsapp_auth; DROP TABLE whatsapp_accounts');
     $legacySource->exec('DROP TABLE branch_service_prices; DROP TABLE branch_product_prices; DROP TABLE branch_logo_chunks; ALTER TABLE branches DROP COLUMN logo_data; ALTER TABLE branches DROP COLUMN version; ALTER TABLE branches DROP COLUMN deleted_at');
     $legacySource = null;
     $_ENV['DATABASE_URL'] = preg_replace('~/'.preg_quote($databaseName,'~').'(?=\?|$)~', '/'.$databaseName.'_legacy', $url);
     $legacyTarget = new Database(false);
     $legacyReport = MySqlTransfer::copy($legacyTarget,$root.'/legacy-no-wash.sqlite3');
-    check(count($legacyReport) === 35 && $legacyTarget->one('SELECT wash_at FROM bookings WHERE id=101')['wash_at'] === null,'Old sources import with Cuci left NULL.');
+    check(count($legacyReport) === 40 && $legacyTarget->one('SELECT wash_at FROM bookings WHERE id=101')['wash_at'] === null,'Old sources import with Cuci left NULL.');
     check($legacyTarget->one('SELECT logo_data,version FROM branches WHERE id=7') === ['logo_data'=>null,'version'=>1] && $legacyTarget->one('SELECT count(*) n FROM branch_service_prices')['n']===0,'Legacy sources retain default logos and shared fallback prices.');
     $legacyVoucher = $legacyTarget->one('SELECT * FROM gift_vouchers WHERE id=90');
     check($legacyVoucher['expires_on'] === null && App\GiftVoucher::present($legacyVoucher)['expires_on'] === '2027-06-30','Legacy voucher expiry derives from issue date without rewriting source data.');
     $legacyTarget->pdo->exec('ALTER TABLE bookings DROP COLUMN wash_at');
     $legacyTarget->pdo->exec('ALTER TABLE gift_vouchers DROP COLUMN expires_on');
     $legacyTarget->pdo->exec("DROP TRIGGER customer_notes_no_delete; CREATE TRIGGER customer_notes_no_delete BEFORE DELETE ON customer_note_changes FOR EACH ROW SIGNAL SQLSTATE '23000' SET MESSAGE_TEXT='Log catatan tidak dapat dihapus';");
+    $legacyTarget->pdo->exec('DROP TABLE whatsapp_message_parts; DROP TABLE whatsapp_messages; DROP TABLE whatsapp_contacts; DROP TABLE whatsapp_auth; DROP TABLE whatsapp_accounts');
     $legacyTarget->pdo->exec('DROP TABLE branch_service_prices; DROP TABLE branch_product_prices; DROP TABLE branch_logo_chunks; ALTER TABLE branches DROP COLUMN logo_data; ALTER TABLE branches DROP COLUMN version; ALTER TABLE branches DROP COLUMN deleted_at');
     $upgraded = new Database();
     check($upgraded->one('SELECT wash_at FROM bookings WHERE id=101')['wash_at'] === null,'Existing MySQL tables gain a nullable Cuci column.');

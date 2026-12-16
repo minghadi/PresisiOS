@@ -56,6 +56,8 @@ $insert->execute(["Apostrophe ' and slash \\ and newline\n日本"]);
 $pdo->exec("INSERT INTO users(id,name,email,password,role,branch_id) VALUES(43,'Kasir fixture','cashier@example.test','!fixture','kasir',7);
 INSERT INTO inventory_items(id,branch_id,name,unit) VALUES(201,7,'Minyak 日本','liter');
 INSERT INTO inventory_movements(id,request_key,payload_hash,branch_id,item_id,direction,quantity_milli,day,pic_id,pic_name,item_name,unit,note,created_by,created_at) VALUES(202,'fixture-stock','fixture-hash',7,201,'in',1250,'2026-12-13',43,'Kasir fixture','Minyak 日本','liter','Fixture',41,'2026-12-13T12:05:00');");
+require __DIR__.'/whatsapp-fixture.php';
+$waFixture=seedWhatsAppFixture($pdo);
 PostgresTransfer::snapshot($sourcePath, $root.'/snapshot.sqlite3');
 $snapshot = PostgresTransfer::sqlite($root.'/snapshot.sqlite3');
 $_ENV['DATABASE_URL'] = $url;
@@ -64,8 +66,8 @@ $checks = 0;
 function check(bool $ok, string $message): void { global $checks; if (!$ok) throw new RuntimeException($message); $checks++; }
 
 $report = PostgresTransfer::copy($target, $root.'/snapshot.sqlite3');
-check(count($report) === 35, 'All 35 tables must be verified.');
-check(count(array_filter($report, fn($item) => $item['rows'] > 0)) === 35, 'Fixture covers every table.');
+check(count($report) === 40, 'All 40 tables must be verified.');
+check(count(array_filter($report, fn($item) => $item['rows'] > 0)) === 40, 'Fixture covers every table.');
 check($target->one('SELECT logo_data,version FROM branches WHERE id=7') === ['logo_data'=>$logo,'version'=>4],'Branch logo retained.');
 check($target->one('SELECT deleted_at FROM branches WHERE id=8')['deleted_at']==='2026-12-13T12:05:00','Archived branch retained.');
 check($target->one('SELECT customer_arrived_at FROM bookings WHERE id=101')['customer_arrived_at'] === '2026-12-13T10:58:00', 'Timestamps retained.');

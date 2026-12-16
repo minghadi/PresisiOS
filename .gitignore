@@ -7,6 +7,8 @@ backend/vendor/
 backend/var/
 backend/.env.local
 frontend/node_modules/
+whatsapp/node_modules/
+whatsapp/.env*
 frontend/.next/
 frontend/.env*.local
 frontend/.node-path.local

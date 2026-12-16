@@ -6,7 +6,9 @@ use PDO;
 /** Lossless transfer of the application's known schema; never overwrites existing data. */
 final class PostgresTransfer
 {
-    public const TABLES = ['role_permissions','access_revision','application_migrations','products','branches','branch_logo_chunks','users','services','branch_service_prices','branch_product_prices','skills','therapist_services','therapist_queue','therapist_queue_order','rooms','attendance','exceptions','cash','customers','gift_vouchers','bookings','payments','discounts','movements','audit','login_attempts','ai_knowledge','studio_drafts','integration_credentials','hrd_rates','hrd_violations','hrd_therapist_commissions','customer_note_changes','inventory_items','inventory_movements'];
+    public const TABLES = ['role_permissions','access_revision','application_migrations','products','branches','branch_logo_chunks','users','services','branch_service_prices','branch_product_prices','skills','therapist_services','therapist_queue','therapist_queue_order','rooms','attendance','exceptions','cash','customers','gift_vouchers','bookings','payments','discounts','movements','audit','login_attempts','ai_knowledge','studio_drafts','integration_credentials','hrd_rates','hrd_violations','hrd_therapist_commissions','customer_note_changes','inventory_items','inventory_movements','whatsapp_accounts','whatsapp_auth','whatsapp_contacts','whatsapp_messages','whatsapp_message_parts'];
+
+    public const OPTIONAL_TABLES = ['inventory_items','inventory_movements','branch_service_prices','branch_product_prices','branch_logo_chunks','whatsapp_accounts','whatsapp_auth','whatsapp_contacts','whatsapp_messages','whatsapp_message_parts'];
 
     public static function sqlite(string $path): PDO
     {
@@ -49,7 +51,7 @@ final class PostgresTransfer
         $source = self::sqlite($snapshot);
         if ($source->query('PRAGMA integrity_check')->fetchColumn() !== 'ok' || $source->query('PRAGMA foreign_key_check')->fetchAll()) throw new \RuntimeException('Sumber tidak lolos pemeriksaan integritas dan relasi.');
         $tables = $source->query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")->fetchAll(PDO::FETCH_COLUMN);
-        if (array_diff($tables, self::TABLES) || array_diff(self::TABLES, $tables, ['inventory_items','inventory_movements','branch_service_prices','branch_product_prices','branch_logo_chunks'])) throw new \RuntimeException('Skema sumber tidak sesuai versi aplikasi terbaru.');
+        if (array_diff($tables, self::TABLES) || array_diff(self::TABLES, $tables, self::OPTIONAL_TABLES)) throw new \RuntimeException('Skema sumber tidak sesuai versi aplikasi terbaru.');
         $target->begin();
         try {
             self::assertEmpty($target);
@@ -58,13 +60,14 @@ final class PostgresTransfer
             $target->ensureServiceTimes();
             $target->ensureVoucherExpiry();
             $target->ensureBranchCatalog();
+            $target->ensureWhatsApp();
             $target->pdo->exec('DELETE FROM access_revision');
             foreach (self::TABLES as $table) {
                 if (!in_array($table,$tables,true)) continue;
                 $columns = $source->query('PRAGMA table_info("'.$table.'")')->fetchAll();
                 $names = array_column($columns, 'name');
                 $targetNames = array_column($target->rows("SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name=?", [$table]), 'column_name');
-                $optional = match ($table) { 'bookings'=>['wash_at'], 'gift_vouchers'=>['expires_on'], 'branches'=>['logo_data','version','deleted_at'], default=>[] };
+                $optional = match ($table) { 'bookings'=>['wash_at'], 'gift_vouchers'=>['expires_on'], 'branches'=>['logo_data','version','deleted_at'], 'whatsapp_messages'=>['direction'], default=>[] };
                 if (array_diff($names, $targetNames) || array_diff($targetNames, $names, $optional)) throw new \RuntimeException('Kolom sumber/tujuan berbeda pada tabel '.$table.'.');
                 $list = implode(',', array_map(fn($name) => '"'.$name.'"', $names));
                 $insert = $target->pdo->prepare('INSERT INTO "'.$table.'"('.$list.') VALUES('.implode(',', array_fill(0, count($names), '?')).')');
@@ -96,7 +99,7 @@ final class PostgresTransfer
         foreach (self::TABLES as $table) {
             $columns = $source->query('PRAGMA table_info("'.$table.'")')->fetchAll(PDO::FETCH_ASSOC);
             if (!$columns) {
-                if (!in_array($table,['inventory_items','inventory_movements','branch_service_prices','branch_product_prices','branch_logo_chunks'],true) || (int)$target->query('SELECT count(*) FROM "'.$table.'"')->fetchColumn() !== 0) throw new \RuntimeException('Sumber tidak memiliki data tambahan yang sesuai.');
+                if (!in_array($table,self::OPTIONAL_TABLES,true) || (int)$target->query('SELECT count(*) FROM "'.$table.'"')->fetchColumn() !== 0) throw new \RuntimeException('Sumber tidak memiliki data tambahan yang sesuai.');
                 $report[$table] = ['rows'=>0,'sha256'=>hash('sha256','')];
                 continue;
             }
@@ -104,6 +107,8 @@ final class PostgresTransfer
                 && (int)$target->query('SELECT count(*) FROM bookings WHERE wash_at IS NOT NULL')->fetchColumn() !== 0) throw new \RuntimeException('Sumber lama tidak memiliki data Cuci yang ada di tujuan.');
             if ($table === 'gift_vouchers' && !in_array('expires_on',array_column($columns,'name'),true)
                 && (int)$target->query('SELECT count(*) FROM gift_vouchers WHERE expires_on IS NOT NULL')->fetchColumn() !== 0) throw new \RuntimeException('Sumber lama tidak memiliki masa berlaku voucher yang ada di tujuan.');
+            if ($table === 'whatsapp_messages' && !in_array('direction',array_column($columns,'name'),true)
+                && (int)$target->query("SELECT count(*) FROM whatsapp_messages WHERE direction<>'incoming'")->fetchColumn() !== 0) throw new \RuntimeException('Sumber lama tidak memiliki pesan keluar yang ada di tujuan.');
             if ($table === 'branches') {
                 if (!in_array('deleted_at',array_column($columns,'name'),true) && (int)$target->query('SELECT count(*) FROM branches WHERE deleted_at IS NOT NULL')->fetchColumn() !== 0) throw new \RuntimeException('Status hapus cabang tujuan tidak ada di sumber lama.');
                 if (!in_array('logo_data',array_column($columns,'name'),true) && (int)$target->query('SELECT count(*) FROM branches WHERE logo_data IS NOT NULL')->fetchColumn() !== 0) throw new \RuntimeException('Logo cabang tujuan tidak ada di sumber lama.');
@@ -156,7 +161,7 @@ final class PostgresTransfer
                     $values = [];
                     foreach ($row as $column => $value) {
                         if (is_resource($value)) $value = stream_get_contents($value);
-                        $binary = ($table === 'integration_credentials' && $column === 'encrypted') || ($table === 'branch_logo_chunks' && $column === 'chunk_data');
+                        $binary = ($table === 'integration_credentials' && $column === 'encrypted') || ($table === 'branch_logo_chunks' && $column === 'chunk_data') || ($table === 'whatsapp_auth' && $column === 'value_data') || ($table === 'whatsapp_message_parts' && $column === 'chunk_data');
                         $values[] = $value === null ? 'NULL' : ($binary ? "decode('".bin2hex($value)."','hex')" : $db->pdo->quote((string)$value));
                     }
                     fwrite($file, 'INSERT INTO "'.$table.'"('.$names.') VALUES('.implode(',', $values).");\n");

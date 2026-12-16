@@ -9,7 +9,7 @@ class Database
     public PDO $pdo;
     public bool $writing = false;
     public readonly array $connection;
-    public const IDENTITY_TABLES = ['products','branches','users','services','rooms','cash','customers','gift_vouchers','bookings','payments','discounts','movements','audit','ai_knowledge','studio_drafts','hrd_violations','customer_note_changes','inventory_items','inventory_movements'];
+    public const IDENTITY_TABLES = ['products','branches','users','services','rooms','cash','customers','gift_vouchers','bookings','payments','discounts','movements','audit','ai_knowledge','studio_drafts','hrd_violations','customer_note_changes','inventory_items','inventory_movements','whatsapp_accounts','whatsapp_messages'];
 
     public function __construct(bool $initialize = true)
     {
@@ -23,6 +23,7 @@ class Database
             $this->ensureVoucherExpiry();
             $this->ensureBranchCatalog();
             $this->ensureBranchDeletion();
+            $this->ensureWhatsApp();
             return;
         }
         if ($this->isPostgres()) {
@@ -32,6 +33,7 @@ class Database
             $this->ensureVoucherExpiry();
             $this->ensureBranchCatalog();
             $this->ensureBranchDeletion();
+            $this->ensureWhatsApp();
             return;
         }
         $this->pdo->exec(file_get_contents(dirname(__DIR__).'/schema.sql'));
@@ -46,11 +48,28 @@ class Database
         $this->ensureServiceTimes();
         $this->ensureVoucherExpiry();
         $this->ensureBranchDeletion();
+        $this->ensureWhatsApp();
     }
 
     public function isPostgres(): bool
     {
         return $this->connection['driver'] === 'pgsql';
+    }
+
+    public function ensureWhatsApp(): void
+    {
+        $count=$this->isMySql() ? $this->one("SELECT count(*) n FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN ('whatsapp_accounts','whatsapp_auth','whatsapp_contacts','whatsapp_messages','whatsapp_message_parts')")['n']
+            : ($this->isPostgres() ? $this->one("SELECT count(*) n FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('whatsapp_accounts','whatsapp_auth','whatsapp_contacts','whatsapp_messages','whatsapp_message_parts')")['n']
+            : $this->one("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name IN ('whatsapp_accounts','whatsapp_auth','whatsapp_contacts','whatsapp_messages','whatsapp_message_parts')")['n']);
+        if($count!==5)$this->pdo->exec(file_get_contents(dirname(__DIR__).'/migrations/whatsapp.'.$this->connection['driver'].'.sql'));
+        $direction=$this->isMySql()
+            ? $this->one("SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='whatsapp_messages' AND column_name='direction'")
+            : ($this->isPostgres() ? $this->one("SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='whatsapp_messages' AND column_name='direction'")
+            : in_array('direction',array_column($this->rows('PRAGMA table_info(whatsapp_messages)'),'name'),true));
+        if(!$direction){
+            try{$this->pdo->exec("ALTER TABLE whatsapp_messages ADD COLUMN direction VARCHAR(16) NOT NULL DEFAULT 'incoming'");}
+            catch(\PDOException $error){if(!in_array((string)$error->getCode(),['42S21','42701'],true) && !str_contains($error->getMessage(),'duplicate column'))throw $error;}
+        }
     }
 
     public function isMySql(): bool

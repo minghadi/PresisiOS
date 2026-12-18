@@ -67,7 +67,7 @@ final class PostgresTransfer
                 $columns = $source->query('PRAGMA table_info("'.$table.'")')->fetchAll();
                 $names = array_column($columns, 'name');
                 $targetNames = array_column($target->rows("SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name=?", [$table]), 'column_name');
-                $optional = match ($table) { 'bookings'=>['wash_at'], 'gift_vouchers'=>['expires_on'], 'branches'=>['logo_data','version','deleted_at'], 'whatsapp_messages'=>['direction'], default=>[] };
+                $optional = match ($table) { 'bookings'=>['wash_at'], 'gift_vouchers'=>['expires_on'], 'branches'=>['logo_data','version','deleted_at'], 'whatsapp_messages'=>['direction'], 'whatsapp_accounts'=>['messages_cleared_at'], default=>[] };
                 if (array_diff($names, $targetNames) || array_diff($targetNames, $names, $optional)) throw new \RuntimeException('Kolom sumber/tujuan berbeda pada tabel '.$table.'.');
                 $list = implode(',', array_map(fn($name) => '"'.$name.'"', $names));
                 $insert = $target->pdo->prepare('INSERT INTO "'.$table.'"('.$list.') VALUES('.implode(',', array_fill(0, count($names), '?')).')');
@@ -109,6 +109,8 @@ final class PostgresTransfer
                 && (int)$target->query('SELECT count(*) FROM gift_vouchers WHERE expires_on IS NOT NULL')->fetchColumn() !== 0) throw new \RuntimeException('Sumber lama tidak memiliki masa berlaku voucher yang ada di tujuan.');
             if ($table === 'whatsapp_messages' && !in_array('direction',array_column($columns,'name'),true)
                 && (int)$target->query("SELECT count(*) FROM whatsapp_messages WHERE direction<>'incoming'")->fetchColumn() !== 0) throw new \RuntimeException('Sumber lama tidak memiliki pesan keluar yang ada di tujuan.');
+            if ($table === 'whatsapp_accounts' && !in_array('messages_cleared_at',array_column($columns,'name'),true)
+                && (int)$target->query('SELECT count(*) FROM whatsapp_accounts WHERE messages_cleared_at IS NOT NULL')->fetchColumn() !== 0) throw new \RuntimeException('Sumber lama tidak memiliki batas arsip WhatsApp yang ada di tujuan.');
             if ($table === 'branches') {
                 if (!in_array('deleted_at',array_column($columns,'name'),true) && (int)$target->query('SELECT count(*) FROM branches WHERE deleted_at IS NOT NULL')->fetchColumn() !== 0) throw new \RuntimeException('Status hapus cabang tujuan tidak ada di sumber lama.');
                 if (!in_array('logo_data',array_column($columns,'name'),true) && (int)$target->query('SELECT count(*) FROM branches WHERE logo_data IS NOT NULL')->fetchColumn() !== 0) throw new \RuntimeException('Logo cabang tujuan tidak ada di sumber lama.');

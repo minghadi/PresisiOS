@@ -13,7 +13,7 @@ export class Store {
    await db.beginTransaction();await db.execute('SELECT id FROM access_revision WHERE id=1 FOR UPDATE');
    const [rows]=await db.execute('SELECT a.* FROM whatsapp_accounts a JOIN branches b ON b.id=a.branch_id WHERE a.id=? AND a.instance_key=? AND b.deleted_at IS NULL',[account.id,account.instance_key]);
    if(!rows.length || (epoch && rows[0].epoch!==account.epoch)){await db.rollback();return null;}
-   const result=await fn(db,rows[0]);await db.commit();return result ?? true;
+   const result=await fn(db,rows[0]);await db.commit();return result===undefined?true:result;
   }catch(error){await db.rollback();throw error;}finally{db.release();}
  }
  async status(account,patch){
@@ -61,7 +61,8 @@ export class Store {
  async ingest(account,message,source='live',identity=''){
   const self=typeof identity==='string'?{phone:identity}:identity;
   const row=await normalize(message,source,jid=>this.lookup(account,jid),{phone:account.account_phone || '',name:account.display_name || '',...self});if(!row)return null;
-  return this.transaction(account,async db=>{
+  return this.transaction(account,async(db,current)=>{
+   if(current.messages_cleared_at && (row.sent_at<=current.messages_cleared_at || (source==='history' && !(Number(message.messageTimestamp)>0))))return null;
    const peerPhone=row.direction==='outgoing'?row.recipient_phone:row.sender_phone;
    const peerColumn=row.direction==='outgoing'?'recipient_phone':'sender_phone';
    if(peerPhone){

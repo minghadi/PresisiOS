@@ -2,7 +2,7 @@
 /** Binary-rich fixture for schema transfer and protected-table import checks. */
 function seedWhatsAppFixture(PDO $pdo,int $branch=7,int $owner=41): array
 {
-    $pdo->prepare("INSERT INTO whatsapp_accounts(id,branch_id,instance_key,account_phone,changed_by,updated_at) VALUES(301,?,?, '628999999999',?,'2026-12-15T11:00:00')")->execute([$branch,str_repeat('d',48),$owner]);
+    $pdo->prepare("INSERT INTO whatsapp_accounts(id,branch_id,instance_key,account_phone,changed_by,messages_cleared_at,updated_at) VALUES(301,?,?, '628999999999',?,'2026-12-14T00:00:00','2026-12-15T11:00:00')")->execute([$branch,str_repeat('d',48),$owner]);
     $auth=str_repeat("\0\xffencrypted-session-fixture'\\",24000);
     $q=$pdo->prepare("INSERT INTO whatsapp_auth VALUES(301,'creds','current',?)");$q->bindValue(1,$auth,PDO::PARAM_LOB);$q->execute();
     $pdo->exec("INSERT INTO whatsapp_contacts VALUES(301,'628120000@s.whatsapp.net','628120000','Customer 日本','2026-12-15T11:00:00')");

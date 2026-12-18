@@ -5,6 +5,7 @@ import { Icon } from "./icons";
 import TherapistSchedule from "./therapist-schedule";
 import Hrd, { HrdSettings } from "./hrd";
 import Customers, { CustomerPicker } from "./customers";
+import CustomerPhoneInput from "./customer-phone-input";
 import UserForm from "./user-form";
 import AccessSettings from "./access-settings";
 import Catalog from "./catalog";
@@ -2201,17 +2202,7 @@ function Pos({ data, day, branch, api, saved, initial = null, cancel }) {
                 onChange={(e) => setCustomerName(e.target.value)}
               />
             </label>
-            <label>
-              Nomor telepon (opsional)
-              <input
-                name="phone"
-                type="tel"
-                maxLength={40}
-                value={phone}
-                readOnly={Boolean(customer)}
-                onChange={(e) => setPhone(e.target.value)}
-              />
-            </label>
+            <CustomerPhoneInput value={phone} onChange={setPhone} readOnly={Boolean(customer)} />
             <Input
               spec={choice(
                 "Jenis kedatangan",

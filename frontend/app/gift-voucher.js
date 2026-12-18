@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { CustomerPicker } from "./customers";
+import CustomerPhoneInput from "./customer-phone-input";
 import VoucherDownload, { VoucherPreview, defaultVoucherExpiry, voucherDate } from "./voucher-download";
 
 const money = (value) =>
@@ -121,17 +122,7 @@ export function GiftVoucherForm({
             maxLength={160}
           />
         </label>
-        <label>
-          Nomor telepon (opsional)
-          <input
-            name="phone"
-            type="tel"
-            value={phone}
-            onChange={(event) => setPhone(event.target.value)}
-            readOnly={Boolean(customer)}
-            maxLength={40}
-          />
-        </label>
+        <CustomerPhoneInput value={phone} onChange={setPhone} readOnly={Boolean(customer)} />
       </div>
       <label>
         Harga / nilai Gift Voucher (Rp)

@@ -24,7 +24,10 @@ class CustomerService
     {
         Database::check(is_string($phone) && mb_strlen($phone) <= 40, 'Nomor telepon maksimal 40 karakter.');
         $phone = trim($phone);
-        Database::check($phone === '' || (preg_match('/^\+?[0-9\s().-]+$/', $phone) && strlen(self::phoneKey($phone)) >= 5 && strlen(self::phoneKey($phone)) <= 15), 'Nomor telepon tidak valid.');
+        if ($phone === '') return '';
+        $phone = preg_replace('/[\s().-]/u', '', $phone);
+        $phone = preg_replace('/^\+?628/', '08', $phone);
+        Database::check(preg_match('/^(?:08[0-9]+|\+(?!62)[1-9][0-9]+)$/D', $phone) && strlen(self::phoneKey($phone)) >= 5 && strlen(self::phoneKey($phone)) <= 15, 'Nomor Indonesia harus diawali 08. Nomor luar Indonesia harus diawali + dan kode negara, contoh +6581234567.');
         return $phone;
     }
 

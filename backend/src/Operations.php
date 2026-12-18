@@ -492,7 +492,7 @@ class Operations
             $customerId = Database::integer($p['customer_id'],1);
             $customer = $this->db->one('SELECT * FROM customers WHERE id=? AND branch_id=?',[$customerId,$bid]);
             Database::check((bool) $customer,'Customer tidak ditemukan di cabang ini.',404);
-            Database::check($name === $customer['name'] && $phone === $customer['phone'],'Pilih ulang customer atau gunakan data customer baru.',409);
+            Database::check($name === $customer['name'] && CustomerService::phoneKey($phone) === $customer['phone_key'],'Pilih ulang customer atau gunakan data customer baru.',409);
         } else {
             $customerId = CustomerService::resolve($this->db,$bid,$name,$phone);
         }
@@ -529,7 +529,7 @@ class Operations
         $existing = $this->db->one('SELECT * FROM gift_vouchers WHERE request_key=?',[$key]);
         if ($existing) {
             $this->branch($existing['branch_id']);
-            Database::check($existing['branch_id'] === $branch && $existing['amount'] === $amount && $existing['customer'] === $name && $existing['phone'] === $phone && $existing['method'] === ($p['method'] ?? '') && $existing['reference'] === trim($reference) && $existing['tendered'] === (($p['method'] ?? '') === 'tunai' ? ($p['tendered'] ?? null) : $amount) && (empty($p['customer_id']) || $p['customer_id'] === $existing['customer_id']), 'Permintaan ini sudah tersimpan dengan data berbeda. Muat ulang sebelum membuat penjualan baru.',409);
+            Database::check($existing['branch_id'] === $branch && $existing['amount'] === $amount && $existing['customer'] === $name && CustomerService::phoneKey($existing['phone']) === CustomerService::phoneKey($phone) && $existing['method'] === ($p['method'] ?? '') && $existing['reference'] === trim($reference) && $existing['tendered'] === (($p['method'] ?? '') === 'tunai' ? ($p['tendered'] ?? null) : $amount) && (empty($p['customer_id']) || $p['customer_id'] === $existing['customer_id']), 'Permintaan ini sudah tersimpan dengan data berbeda. Muat ulang sebelum membuat penjualan baru.',409);
             $existing = GiftVoucher::present($existing);
             Database::check(!array_key_exists('expires_on',$p) || $expires === $existing['expires_on'],'Permintaan voucher sudah tersimpan dengan masa berlaku berbeda.',409);
             return $existing;

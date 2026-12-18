@@ -230,6 +230,14 @@ try {
   // Customer identity, branch privacy, visit history and versioned notes.
   const sari = await kasir('customers', { branch_id: 1, name: 'Sari Putri', phone: '0812-3456-7890' });
   assert.equal((await owner('customers', { branch_id: 1, name: '  SARI   PUTRI ', phone: '+62 812 3456 7890' })).id, sari.id);
+  assert.equal((await owner(`customers/${sari.id}`)).customer.phone, '081234567890');
+  assert.equal((await owner('customers', { branch_id: 1, name: 'Sari Putri', phone: '6281234567890' })).id, sari.id);
+  const overseas = await owner('customers', { branch_id: 1, name: 'Overseas customer', phone: '+65 8123 4567' });
+  assert.equal((await owner(`customers/${overseas.id}`)).customer.phone, '+6581234567');
+  for (const phone of ['81234567890', '6581234567', '0211234567', '+62211234567', '---']) {
+    await owner('customers', { branch_id: 1, name: 'Invalid phone customer', phone }, 400);
+    await owner('bookings', { ...book(`invalid-phone-${phone}`, 1, '2026-11-28T14:00'), phone }, 400);
+  }
   const differentPhone = await owner('customers', { branch_id: 1, name: 'Sari Putri', phone: '0812-0000-1111' });
   assert.notEqual(differentPhone.id, sari.id);
   const crossBranch = await owner('customers', { branch_id: 2, name: 'Sari Putri', phone: '0812-3456-7890' });
@@ -357,6 +365,7 @@ try {
   await kasir('master', therapistRecord, 403);
   // Voucher sales are atomic, branch-scoped and included in cash/report totals.
   const voucherPayload = { request_key: 'voucher-cash', branch_id: 1, customer_id: sari.id, customer: 'Sari Putri', phone: '0812-3456-7890', amount: 250000, method: 'tunai', tendered: 300000, reference: '' };
+  for (const phone of ['81234567890', '6581234567', '+62211234567', '---']) await kasir('gift-vouchers', { ...voucherPayload, phone }, 400);
   await kasir('gift-vouchers', voucherPayload, 400);
   await manager('gift-vouchers', voucherPayload, 403);
   await therapistClient('gift-vouchers', voucherPayload, 403);

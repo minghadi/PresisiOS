@@ -85,6 +85,7 @@ check($target->one('SELECT customer_arrived_at FROM bookings WHERE id=101')['cus
 check($target->one('SELECT wash_at FROM bookings WHERE id=101')['wash_at'] === '2026-12-13T10:59:00', 'Cuci timestamp retained.');
 check($target->one('SELECT expires_on FROM gift_vouchers WHERE id=90')['expires_on'] === '2027-06-30','Voucher expiry retained.');
 check($target->one('SELECT direction,sender_phone,recipient_phone FROM whatsapp_messages WHERE id=303') === ['direction'=>'outgoing','sender_phone'=>'628999999999','recipient_phone'=>'628120000'],'Outgoing direction and both phone identities survive transfer.');
+check($target->one('SELECT messages_cleared_at FROM whatsapp_accounts WHERE id=301')['messages_cleared_at']==='2026-12-14T00:00:00','Cleared archive boundary survives transfer and complete-column backup comparison.');
 foreach ([null,101] as $id) check($target->one('SELECT count(*) n FROM customer_note_changes WHERE booking_id IS NOT DISTINCT FROM ?', [$id])['n'] === 1, 'Null-safe note selector.');
 check($target->one('SELECT sum(amount) n FROM payments')['n'] === 120000, 'Aggregate money retains JSON integer type.');
 try { MySqlTransfer::copy($target, $root.'/snapshot.sqlite3'); throw new LogicException('Nonempty import unexpectedly allowed.'); }
@@ -136,10 +137,17 @@ try {
     check(MySqlTransfer::compare($snapshot, $restored) === $report, 'Restored SQL backup preserves all columns, binary credentials and Unicode.');
     $restored = null;
     PostgresTransfer::snapshot($sourcePath,$root.'/incoming-only.sqlite3');
-    $incomingSource=new PDO('sqlite:'.$root.'/incoming-only.sqlite3');$incomingSource->exec('DELETE FROM whatsapp_messages WHERE id=303');$incomingSource->exec('ALTER TABLE whatsapp_messages DROP COLUMN direction');$incomingSource=null;
+    $incomingSource=new PDO('sqlite:'.$root.'/incoming-only.sqlite3');$incomingSource->exec('DELETE FROM whatsapp_messages WHERE id=303');$incomingSource->exec('ALTER TABLE whatsapp_messages DROP COLUMN direction');$incomingSource->exec('ALTER TABLE whatsapp_accounts DROP COLUMN messages_cleared_at');$incomingSource=null;
     $_ENV['DATABASE_URL']=preg_replace('~/'.preg_quote($databaseName,'~').'(?=\\?|$)~','/'.$databaseName.'_incoming',$url);
     $incomingTarget=new Database(false);MySqlTransfer::copy($incomingTarget,$root.'/incoming-only.sqlite3');
     check($incomingTarget->one("SELECT direction FROM whatsapp_messages WHERE id=302")['direction']==='incoming','Legacy WhatsApp source defaults to incoming without rewriting its fields.');
+    check($incomingTarget->one('SELECT messages_cleared_at FROM whatsapp_accounts WHERE id=301')['messages_cleared_at']===null,'Legacy WhatsApp source has no archive boundary.');
+    $incomingTarget->pdo->exec('ALTER TABLE whatsapp_accounts DROP COLUMN messages_cleared_at');$incomingTarget->ensureWhatsApp();
+    check($incomingTarget->one('SELECT messages_cleared_at FROM whatsapp_accounts WHERE id=301')['messages_cleared_at']===null,'Existing accounts gain an empty archive boundary without deleting messages.');
+    $incomingTarget->pdo->exec("UPDATE whatsapp_accounts SET messages_cleared_at='2026-12-14T00:00:00' WHERE id=301");
+    try{MySqlTransfer::compare(PostgresTransfer::sqlite($root.'/incoming-only.sqlite3'),$incomingTarget->pdo);throw new LogicException('Legacy source accepted newer archive boundary');}
+    catch(RuntimeException $error){check(str_contains($error->getMessage(),'batas arsip'),'Legacy comparison refuses a missing cleared archive boundary.');}
+    $incomingTarget->pdo->exec('UPDATE whatsapp_accounts SET messages_cleared_at=NULL WHERE id=301');
     $incomingTarget->pdo->exec("UPDATE whatsapp_messages SET direction='outgoing' WHERE id=302");
     try{MySqlTransfer::compare(PostgresTransfer::sqlite($root.'/incoming-only.sqlite3'),$incomingTarget->pdo);throw new LogicException('Legacy source accepted outgoing target');}
     catch(RuntimeException $error){check(str_contains($error->getMessage(),'pesan keluar'),'Legacy comparison refuses an outgoing target.');}

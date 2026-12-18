@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from "react";
 import { Icon } from "./icons";
 import { voucherDate } from "./voucher-download";
 import {WhatsAppMessages} from "./whatsapp";
+import CustomerPhoneInput from "./customer-phone-input";
 
 const money = (value) =>
   new Intl.NumberFormat("id-ID", {
@@ -232,10 +233,7 @@ function CreateCustomer({ api, branch, saved, cancel }) {
             Nama customer
             <input name="name" required maxLength={160} autoComplete="name" />
           </label>
-          <label>
-            Nomor telepon (opsional)
-            <input name="phone" type="tel" maxLength={40} autoComplete="tel" />
-          </label>
+          <CustomerPhoneInput />
         </div>
         <p className="muted">
           Gunakan nomor telepon agar kunjungan berikutnya mudah dikenali. Untuk

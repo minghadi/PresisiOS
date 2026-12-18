@@ -1,6 +1,8 @@
 # Deployment Kamalaya / PresisiOS di Ubuntu
 
-Disusun 16 Desember 2026 berdasarkan source aplikasi lokal. Contoh memakai Ubuntu Server 24.04 LTS amd64, domain `ops.example.com`, dan direktori aplikasi `/srv/presisios`. Ganti domain, password, nama pengguna SSH, serta versi rilis sebelum menjalankan perintah. Konfigurasi ini belum dijalankan pada server Ubuntu; lakukan uji pada staging dengan salinan database sebelum cutover.
+Diperbarui 16 Desember 2026 untuk rilis aplikasi [`6469de5`](https://github.com/minghadi/PresisiOS/commit/6469de5584568f6b4e747701645b12522313dfb0) atau rilis berikutnya yang memuat perubahan tersebut. Contoh memakai Ubuntu Server 24.04 LTS amd64, domain `ops.example.com`, dan direktori aplikasi `/srv/presisios`. Ganti domain, password, nama pengguna SSH, serta versi rilis sebelum menjalankan perintah. Konfigurasi Ubuntu dalam panduan ini belum diuji langsung pada server; hasil pengujian aplikasi dijelaskan terpisah di bagian 12.
+
+Untuk instalasi pertama, ikuti bagian 1–10. Untuk memperbarui server Ubuntu yang sudah berjalan, gunakan bagian 11. Semua perintah di bawah merupakan instruksi untuk server tujuan; pembaruan dokumen ini tidak menjalankan deployment atau mengubah database operasional.
 
 ## 1. Susunan layanan dan kesiapan rilis
 
@@ -18,12 +20,28 @@ Untuk kapasitas awal, 2 vCPU dan RAM 4 GB merupakan titik awal perencanaan, buka
 
 Periksa kondisi source berikut sebelum membuat rilis:
 
-- Gunakan commit rilis yang sudah memuat fitur WhatsApp dua arah, pengecualian grup, dan tampilan balon Customer dengan pesan terbaru di atas. Pastikan folder `whatsapp/` serta migrasinya ikut pada checkout. File environment, dependency, build Windows, database, dan master key tetap di luar Git.
+- Gunakan commit rilis yang memuat WhatsApp dua arah, pengecualian grup, tampilan balon Customer dengan pesan terbaru di atas, serta `whatsapp/src/media-policy.mjs`. Rilis acuan fitur terbaru adalah `6469de5584568f6b4e747701645b12522313dfb0`. File environment, dependency, build Windows, database, dan master key tetap di luar Git.
 - `backend/src/Kernel.php` membatasi trusted hosts ke localhost. Tambahkan domain produksi seperti pada langkah 6.
 - Penyimpanan API key **Firecrawl, Apify, dan Bright Data** melalui menu Integrasi API masih menggunakan `powershell.exe`/Windows DPAPI pada `AiService::integration()`. Untuk menyediakan pengelolaan ketiga key tersebut di Ubuntu, implementasinya perlu dipindahkan ke enkripsi yang mendukung Linux. Chat AI/Content Studio memakai `OPENAI_API_KEY` dari environment dan tidak memakai jalur DPAPI tersebut.
 - Worker WhatsApp sudah memiliki jalur Linux: master key `master-key.bin`, direktori privat, dan permission file terbatas. Key DPAPI Windows tidak bisa langsung dipakai sebagai file key Linux. Rencana paling sederhana adalah putuskan perangkat Windows sebelum backup final, kemudian scan ulang QR di Ubuntu. Pesan bisnis yang sudah tersimpan tetap ikut backup.
 
 `start.ps1` dan `install.ps1` adalah launcher lokal Windows. Pada Ubuntu, gunakan instalasi berikut serta systemd; server Symfony dijalankan melalui PHP-FPM.
+
+Perilaku WhatsApp yang harus tersedia setelah deployment:
+
+| Bagian | Perilaku rilis ini |
+| --- | --- |
+| Koneksi | Satu nomor/koneksi per cabang; QR mengikuti izin koneksi |
+| Arsip pesan | Pesan masuk dan keluar; pencocokan Customer memakai pengirim untuk pesan masuk dan penerima untuk pesan keluar |
+| Grup | Diabaikan pada kedua arah, termasuk sinkronisasi history |
+| Gambar/video | File tidak diunduh atau disimpan; thumbnail/preview dan data unduh media dibuang dari payload yang diarsipkan |
+| Gambar/video sebagai dokumen | Ikut dikecualikan berdasarkan tipe, MIME, atau ekstensi; termasuk stiker gambar dan video note |
+| Catatan pesan visual | Caption, timestamp, arah, nama/jenis/ukuran file, serta hubungan Customer tetap tersimpan; status `not_stored` |
+| Audio dan dokumen lainnya | Tetap dapat disimpan; batas default 25 MiB per file |
+| Riwayat Customer | Balon masuk di kiri, keluar di kanan; timestamp di atas isi; pesan terbaru di paling atas |
+| File gambar/video lama | Tidak dihapus otomatis; tetap ikut backup apabila sudah tersimpan sebelum kebijakan baru |
+
+Kebijakan pengecualian berlaku untuk pesan baru serta antrean yang belum diunduh. Aktifkan kode baru dengan restart worker setelah update; build frontend memperbarui tampilannya. `WHATSAPP_MAX_MEDIA_MB` mengatur ukuran maksimum audio/dokumen yang diizinkan. Riwayat lama tetap bergantung pada data yang diberikan WhatsApp.
 
 ## 2. Paket sistem dan Node.js
 
@@ -67,8 +85,10 @@ Contoh systemd di bawah memakai `/usr/local/bin/node`. Sesuaikan path tersebut j
 ```bash
 sudo adduser --system --group --home /srv/kamalaya --shell /bin/bash kamalaya
 sudo install -d -o kamalaya -g kamalaya -m 0755 /srv/presisios
+sudo install -d -o root -g root -m 0755 /var/lib/kamalaya
 sudo install -d -o kamalaya -g kamalaya -m 0700 /var/lib/kamalaya/whatsapp
 sudo install -d -o kamalaya -g kamalaya -m 0700 /var/lib/kamalaya/sessions
+sudo install -d -o kamalaya -g kamalaya -m 0700 /var/lib/kamalaya/backups
 sudo install -d -o kamalaya -g kamalaya -m 0750 /var/log/kamalaya
 sudo install -d -o root -g root -m 0700 /var/backups/kamalaya
 sudo -u kamalaya git clone https://github.com/minghadi/PresisiOS.git /srv/presisios
@@ -78,7 +98,11 @@ Jika repository privat, gunakan deploy key dengan akses baca. Jangan memasukkan 
 
 ```bash
 sudo -u kamalaya git -C /srv/presisios rev-parse HEAD
+sudo -u kamalaya git -C /srv/presisios merge-base --is-ancestor 6469de5584568f6b4e747701645b12522313dfb0 HEAD
+test -f /srv/presisios/whatsapp/src/media-policy.mjs
 ```
+
+Perintah `merge-base --is-ancestor` harus keluar dengan kode 0. Jika memakai rilis hasil cherry-pick dengan riwayat berbeda, tinjau kesetaraan perubahannya sebelum melanjutkan. Checkout rilis tertentu dengan `git checkout --detach <SHA_RILIS>` apabila diperlukan; jangan memilih SHA lebih lama dari fitur yang akan dipakai.
 
 ## 4. Database dan pemindahan data
 
@@ -125,6 +149,7 @@ APP_SECRET='GANTI_DENGAN_RANDOM_SECRET'
 DATABASE_URL='mysql://presisi:PASSWORD_YANG_SUDAH_URL_ENCODED@127.0.0.1:3306/presisi'
 FRONTEND_ORIGIN='https://ops.example.com'
 WHATSAPP_DATA_DIR='/var/lib/kamalaya/whatsapp'
+# Batas untuk audio/dokumen yang diizinkan; gambar/video tetap dikecualikan.
 WHATSAPP_MAX_MEDIA_MB=25
 # Opsional untuk Chat AI / Content Studio:
 # OPENAI_API_KEY='ISI_API_KEY_SERVER'
@@ -272,6 +297,7 @@ server {
     add_header Referrer-Policy same-origin always;
 
     location ^~ /api/ {
+        if (-f /var/lib/kamalaya/maintenance.lock) { return 503; }
         include fastcgi_params;
         fastcgi_param SCRIPT_FILENAME /srv/presisios/backend/public/index.php;
         fastcgi_param SCRIPT_NAME /index.php;
@@ -281,6 +307,7 @@ server {
     }
 
     location / {
+        if (-f /var/lib/kamalaya/maintenance.lock) { return 503; }
         proxy_pass http://127.0.0.1:4180;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
@@ -291,7 +318,7 @@ server {
 }
 ```
 
-Semua API diarahkan hanya ke front controller. Tidak ada root web yang mengekspos `.env.local`, `backend/var`, source, atau file SQL. Ukuran request mendukung upload logo JSON/base64; server aplikasi tetap memberlakukan batasnya sendiri.
+Semua API diarahkan hanya ke front controller. Tidak ada root web yang mengekspos `.env.local`, `backend/var`, source, atau file SQL. Ukuran request mendukung upload logo JSON/base64; server aplikasi tetap memberlakukan batasnya sendiri. Flag `/var/lib/kamalaya/maintenance.lock` membuat Nginx mengembalikan 503 sebelum memuat PHP atau Next.js saat dependency/build sedang diperbarui. Direktori induknya dapat ditelusuri Nginx, sedangkan subdirektori auth, sesi, dan backup tetap privat.
 
 ```bash
 sudo ln -s /etc/nginx/sites-available/kamalaya /etc/nginx/sites-enabled/kamalaya
@@ -325,25 +352,140 @@ Pada database hasil restore, bootstrap harus `200` dengan `setup_required:false`
 
 Uji login, cabang dan role, layanan/harga, reservasi, pembayaran, upload logo, unduhan voucher, serta backup pada staging. Periksa cookie session melalui browser: HttpOnly, SameSite=Strict, dan Secure. Setelah itu, pilih cabang → WhatsApp → Hubungkan → scan QR dari ponsel cabang. Pastikan pesan pribadi masuk dan keluar tersimpan dan tertaut ke Customer, sedangkan pesan grup diabaikan. QR serta log koneksi harus berfungsi setelah restart service.
 
+Uji kebijakan lampiran menggunakan nomor dan Customer khusus staging. Pada pesan gambar/video baru, caption tetap muncul dan UI menampilkan **File gambar/video tidak disimpan**, tanpa tombol unduh file baru tersebut. Uji pula gambar/video yang dikirim sebagai dokumen. PDF/audio yang diizinkan tetap dapat diunduh jika tersedia dan memenuhi batas ukuran. Jangan memakai keberadaan file historis sebagai indikator kegagalan kebijakan baru.
+
+Pemeriksaan SQL berikut hanya membaca metadata. Jalankan pada database staging setelah menerima pesan uji; `stored_file_chunks` harus 0 untuk pesan baru dengan status `not_stored`:
+
+```sql
+SELECT m.id, m.direction, m.message_type, m.media_status,
+       COUNT(p.part) AS stored_file_chunks
+FROM whatsapp_messages m
+LEFT JOIN whatsapp_message_parts p
+  ON p.message_id = m.id AND p.kind = 'media'
+WHERE m.media_status = 'not_stored'
+GROUP BY m.id, m.direction, m.message_type, m.media_status
+ORDER BY m.id DESC
+LIMIT 10;
+```
+
 Saat cutover, jadikan Ubuntu satu-satunya tempat pencatatan. Pisahkan data uji staging dari database produksi. Jangan menjalankan suite pengujian dengan DATABASE_URL operasional; test MySQL menggunakan database terpisah dengan nama yang diizinkan guard.
 
-## 10. Backup, pembaruan, dan pemulihan
+## 10. Backup dan pemulihan
 
 Backup produksi mencakup SQL seluruh tabel (termasuk trigger dan binary), `backend/.env.local`, `/var/lib/kamalaya/whatsapp/master-key.bin`, dan antrean privat WhatsApp. Direktori key harus persisten saat mengganti source/rilis. Simpan backup secara privat di luar server dan uji restore ke database kosong.
 
-Contoh dump SQL ke direktori root privat:
+Untuk backup manual ketika aplikasi aktif, gunakan **Settings → Backup data**. Export SQL aplikasi memecah auth terenkripsi yang besar menjadi perintah kecil agar representasi hex tidak melampaui batas paket MySQL. Untuk backup saat maintenance, jalankan exporter yang sama melalui CLI berikut sebagai user aplikasi:
+
+```bash
+sudo install -d -o kamalaya -g kamalaya -m 0700 /var/lib/kamalaya/backups
+sudo -u kamalaya php <<'PHP'
+<?php
+umask(0077);
+chdir('/srv/presisios/backend');
+require 'vendor/autoload.php';
+(new Symfony\Component\Dotenv\Dotenv())->load('.env.local');
+$db = new App\Database(false);
+$path = '/var/lib/kamalaya/backups/presisi-'.gmdate('Ymd-His').'-'.bin2hex(random_bytes(3)).'.sql';
+App\MySqlTransfer::backup($db, $path);
+echo $path, PHP_EOL;
+PHP
+```
+
+File memakai nama unik dan tidak menimpa file yang sudah ada. Catat path yang ditampilkan lalu salin backup ke penyimpanan privat di luar server. Untuk snapshot yang memuat antrean disk dan database pada satu titik, selesaikan transaksi aktif, aktifkan maintenance, dan hentikan worker sebelum export. Dengan worker berhenti, simpan pula file konfigurasi serta direktori auth/spool:
 
 ```bash
 sudo sh -c 'umask 077
 set -C
-mariadb-dump --single-transaction --triggers --routines --events --hex-blob presisi > "/var/backups/kamalaya/presisi-$(date -u +%Y%m%dT%H%M%SZ).sql"'
+tar -czf "/var/backups/kamalaya/private-state-$(date -u +%Y%m%dT%H%M%SZ).tar.gz" \
+  -C /srv/presisios backend/.env.local \
+  -C /var/lib/kamalaya whatsapp'
 ```
 
-Contoh memakai nama berwaktu dan menolak menimpa file yang sudah ada. Untuk snapshot yang memuat antrean disk dan database pada satu titik, lakukan saat maintenance dengan pencatatan serta worker dihentikan. Salinan SQL saja tidak memuat master key; tanpa key tersebut auth WhatsApp tidak dapat dipulihkan dan nomor perlu dipasangkan ulang.
-
-Saat merilis versi berikutnya: simpan backup, hentikan penulisan/worker pada maintenance, checkout commit rilis yang ditinjau, jalankan Composer/npm ci, inisialisasi skema, warmup cache, dan build Next.js. Hentikan `kamalaya-web` sebelum mengubah `.next`; jangan membangun di atas build yang sedang dilayani. Jalankan kembali layanan dan ulangi pemeriksaan login/API. Jika PHP source berubah, reload PHP-FPM untuk memperbarui OPcache.
+Salinan SQL saja tidak memuat master key; tanpa key tersebut auth WhatsApp tidak dapat dipulihkan dan nomor perlu dipasangkan ulang. File lama yang dikecualikan dari penyimpanan baru masih ada dalam backup historis. Tidak ada langkah penghapusan lampiran lama dalam deployment ini.
 
 Rollback source tidak otomatis mengembalikan perubahan skema/data. Jika restore diperlukan, hentikan penulisan, pulihkan SQL ke database kosong dan state privat yang sesuai, lalu arahkan environment ke hasil restore serta verifikasi sebelum membuka akses.
+
+## 11. Update server Ubuntu yang sudah berjalan
+
+Gunakan alur ini bila Nginx, PHP-FPM, systemd, dan environment sudah mengikuti panduan. Sebelum mulai, pastikan blok maintenance Nginx pada bagian 8 sudah terpasang. Pertahankan `backend/.env.local`, APP_SECRET, serta `/var/lib/kamalaya/whatsapp` yang sama pada update Linux ke Linux. Dengan auth dan master key tetap tersedia, koneksi dapat melanjutkan sesi tanpa mewajibkan scan QR baru; scan ulang diperlukan bila WhatsApp mengeluarkan sesi atau key hilang.
+
+### Persiapkan rilis sebelum downtime
+
+```bash
+sudo -u kamalaya git -C /srv/presisios status --short
+sudo -u kamalaya git -C /srv/presisios fetch origin
+sudo -u kamalaya git -C /srv/presisios log --oneline HEAD..origin/main
+sudo -u kamalaya git -C /srv/presisios merge-base --is-ancestor 6469de5584568f6b4e747701645b12522313dfb0 origin/main
+sudo -u kamalaya git -C /srv/presisios rev-parse origin/main
+```
+
+Tinjau perubahan dan catat SHA target yang akan dipasang. Rilis acuan terbaru saat panduan diperbarui adalah `6469de5584568f6b4e747701645b12522313dfb0`; gunakan rilis berikutnya yang sudah ditinjau bila tersedia. Tinjau pula modifikasi lokal, terutama trusted hosts pada Kernel. Fast-forward tidak memaksa penimpaan perubahan lokal; bila Git menolak update, gabungkan penyesuaian produksi dengan rilis baru sebelum meneruskan. Jangan memakai `git reset --hard` atau `git clean -fdx` untuk menghapus hambatan karena file konfigurasi/state perlu dipertahankan.
+
+### Maintenance dan backup
+
+Selesaikan transaksi aktif dan hentikan pencatatan staf terlebih dahulu. Kemudian aktifkan flag yang persisten, hentikan Next.js serta worker, dan ambil backup SQL/state sesuai bagian 10:
+
+```bash
+sudo touch /var/lib/kamalaya/maintenance.lock
+sudo -u kamalaya touch /srv/presisios/backend/var/maintenance.lock
+sudo systemctl stop kamalaya-web kamalaya-whatsapp
+curl -s -o /dev/null -w '%{http_code}\n' https://ops.example.com/api/bootstrap
+```
+
+Respons publik harus 503. Flag backend juga melindungi front controller, sedangkan flag Nginx menahan request sebelum autoload PHP. Buat kedua backup sebelum melanjutkan; periksa bahwa file berhasil dibuat. Pertahankan maintenance bila backup atau langkah update gagal.
+
+### Pasang rilis dan bangun ulang
+
+Jalankan blok berikut menggunakan Bash. Ganti `KAMALAYA_RELEASE` dengan SHA target yang dicatat, dan hentikan proses bila suatu perintah gagal. Source rilis/penyesuaian lokal harus tetap mengizinkan domain produksi pada trusted hosts sesuai bagian 6.
+
+```bash
+set -euo pipefail
+KAMALAYA_RELEASE=6469de5584568f6b4e747701645b12522313dfb0
+sudo -u kamalaya git -C /srv/presisios merge --ff-only "$KAMALAYA_RELEASE"
+test -f /srv/presisios/whatsapp/src/media-policy.mjs
+sudo -u kamalaya bash -c 'cd /srv/presisios/backend && composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction'
+sudo -u kamalaya bash -c 'cd /srv/presisios/backend && composer check-platform-reqs --no-dev'
+sudo -u kamalaya bash -c 'cd /srv/presisios/frontend && PATH=/usr/local/bin:/usr/bin:/bin npm ci --no-audit --no-fund'
+sudo -u kamalaya bash -c 'cd /srv/presisios/whatsapp && PATH=/usr/local/bin:/usr/bin:/bin npm ci --omit=dev --no-audit --no-fund'
+sudo -u kamalaya php /srv/presisios/backend/bin/database-info.php --initialize
+sudo -u kamalaya php /srv/presisios/backend/bin/console cache:clear --env=prod --no-debug
+sudo -u kamalaya php /srv/presisios/backend/bin/console cache:warmup --env=prod --no-debug
+sudo -u kamalaya bash -c 'cd /srv/presisios/frontend && PATH=/usr/local/bin:/usr/bin:/bin npm run build'
+sudo php-fpm8.3 -t
+sudo nginx -t
+sudo systemctl reload php8.3-fpm
+sudo systemctl start kamalaya-web kamalaya-whatsapp
+```
+
+`kamalaya-web` tetap berhenti selama `.next` diubah. Worker yang dimulai kembali memuat kebijakan lampiran terbaru. Pembaruan ini tidak membutuhkan penghapusan tabel/data; inisialisasi mempertahankan pesan lama dan menambah skema yang belum ada. Jangan membuat ulang master key atau database pada update rutin.
+
+### Verifikasi lalu buka akses
+
+```bash
+sudo systemctl is-active kamalaya-web kamalaya-whatsapp php8.3-fpm mariadb
+curl -I http://127.0.0.1:4180/
+sudo journalctl -u kamalaya-web -u kamalaya-whatsapp -n 50 --no-pager
+sudo stat /var/lib/kamalaya/whatsapp/worker-health.json
+```
+
+Pastikan build berhasil, layanan aktif, frontend lokal merespons, dan health file worker terus diperbarui. Timestamp file harus segar; keberadaan file lama saja tidak membuktikan worker sehat. Bila ada kegagalan, biarkan flag maintenance tetap ada, periksa log, lalu perbaiki atau rollback sebelum membuka akses.
+
+Hanya setelah pemeriksaan sukses, hapus kedua file flag yang disebut secara eksplisit:
+
+```bash
+sudo rm -f /srv/presisios/backend/var/maintenance.lock
+sudo rm -f /var/lib/kamalaya/maintenance.lock
+curl -i https://ops.example.com/api/bootstrap
+sudo -u kamalaya git -C /srv/presisios rev-parse HEAD
+```
+
+API harus kembali 200. Lakukan login, buka profil Customer untuk melihat urutan terbaru di atas, lalu ulangi pemeriksaan pesan serta lampiran pada bagian 9. Bila domain/Origin/cookie belum benar, aktifkan maintenance kembali dan koreksi konfigurasi sebelum staf melanjutkan pencatatan.
+
+## 12. Status validasi
+
+Rilis aplikasi yang menjadi acuan telah lulus 24 tes Node untuk kebijakan media, termasuk pesan masuk/keluar, live/history, thumbnail kutipan, gambar/video sebagai dokumen, antrean lama, serta perlindungan PDF/audio. Implementasi sebelumnya juga telah diuji untuk akses role/cabang, arsip dua arah, backup auth berukuran besar, serta pemulihan 40 tabel. Rincian ada pada [panduan WhatsApp](whatsapp.md).
+
+Pemeriksaan aplikasi dilakukan pada lingkungan Windows dan database uji yang terpisah. Contoh Ubuntu, Nginx, PHP-FPM, serta systemd di dokumen ini adalah konfigurasi deployment yang harus divalidasi pada staging Ubuntu; belum ada klaim deployment langsung atau pengujian end-to-end Ubuntu. Rujukan resmi di bawah mendukung alur build/cache serta penggunaan reverse proxy dan LTS.
 
 ## Rujukan
 

@@ -11,7 +11,7 @@ import {Vault,loadVault} from '../src/vault.mjs';
 import {Store} from '../src/store.mjs';
 import {Spool} from '../src/spool.mjs';
 import {Engine} from '../src/engine.mjs';
-import {encode,decode} from '../src/normalize.mjs';
+import {encode,decode,normalize} from '../src/normalize.mjs';
 const url=process.env.KAMALAYA_TEST_DATABASE_URL;
 if(!url){test('MySQL storage integration (set isolated KAMALAYA_TEST_DATABASE_URL)',{skip:true},()=>{});}else{
  const config=configuration({...process.env,APP_ENV:'test',DATABASE_URL:url});
@@ -138,6 +138,15 @@ if(!url){test('MySQL storage integration (set isolated KAMALAYA_TEST_DATABASE_UR
   await store.rows("UPDATE whatsapp_messages SET media_status='pending' WHERE id IN (?,?,?)",[id.id,sent.id,doc]);let downloads=0;engine.download=async()=>{downloads++;throw new Error('Visual file must not be downloaded');};await engine.media();assert.equal(downloads,0);
   await store.saveMedia(account,id.id,Buffer.from('SHOULD_NOT_BE_STORED'));assert.equal((await store.rows("SELECT count(*) n FROM whatsapp_message_parts WHERE kind='media' AND message_id IN (?,?,?)",[id.id,sent.id,doc]))[0].n,0);
   assert.equal((await store.rows("SELECT count(*) n FROM whatsapp_messages WHERE id IN (?,?,?) AND media_status='not_stored'",[id.id,sent.id,doc]))[0].n,3);
+ });
+ test('cleared archives reject old history/live/spool while keeping newer messages and other branches',async()=>{
+  const base=msg('clear-base'),cutoff=(await normalize(base)).sent_at;await store.rows('UPDATE whatsapp_accounts SET messages_cleared_at=? WHERE id=1',[cutoff]);
+  for(const fromMe of [false,true])for(const source of ['live','history'])assert.equal(await store.ingest(account,msg('clear-old-'+source+'-'+fromMe,{conversation:'Old'},{fromMe}),source,'628999999999'),null);
+  const unknown=msg('clear-unknown');delete unknown.messageTimestamp;assert.equal(await store.ingest(account,unknown,'history'),null);
+  await spool.enqueue(account,msg('clear-spooled-old'),'history','628999999999');await spool.drain(store);assert.equal((await readdir(spool.directory)).length,0);assert.equal((await store.rows("SELECT count(*) n FROM whatsapp_messages WHERE message_key LIKE 'clear-old-%' OR message_key='clear-spooled-old'"))[0].n,0);
+  for(const fromMe of [false,true]){const fresh=msg('clear-fresh-'+fromMe,{conversation:'New'},{fromMe});fresh.messageTimestamp=base.messageTimestamp+60;assert.equal(typeof await store.ingest(account,fresh,'history','628999999999'),'number');}
+  assert.equal(typeof await store.ingest(other,msg('clear-other-branch'),'history'),'number');
+  await store.rows('UPDATE whatsapp_accounts SET messages_cleared_at=NULL WHERE id=1');
  });
  test('pause/epoch prevents stale auth writes, but already received spool messages are preserved',async()=>{
   const old=await store.auth(account);await store.rows("UPDATE whatsapp_accounts SET desired_state='stopped',epoch=epoch+1 WHERE id=1");await old.state.keys.set({session:{stale:{private:'should not persist'}}});assert.equal((await store.rows("SELECT count(*) n FROM whatsapp_auth WHERE category='session' AND key_id='stale'"))[0].n,0);

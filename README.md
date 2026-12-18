@@ -2,6 +2,8 @@
 
 Kamalaya Operations — Symfony + React / Next.js.
 
+[Panduan deployment Ubuntu](docs/deployment-ubuntu.md) mencakup instalasi pertama, update server, maintenance, backup/pemulihan, dan kebijakan lampiran WhatsApp pada rilis `6469de5` atau berikutnya.
+
 ER diagram sebelum penambahan WhatsApp tersedia dalam [file JPG](docs/er-diagram/Kamalaya-ER-Diagram-2026-12-15.jpg), mencakup 35 tabel, 246 kolom, 54 foreign key, dan satu relasi aplikasi. [Metadata struktur](docs/er-diagram/Kamalaya-ER-Schema-2026-12-15.json) menyertakan tipe, nullability, indeks, serta relasi tanpa isi record atau kredensial koneksi. Skema saat ini memiliki 40 tabel setelah lima tabel WhatsApp ditambahkan.
 
 ## WhatsApp per cabang — 15 Desember 2026
@@ -159,6 +161,8 @@ Pada menu **Reservasi**, tarik slot kosong ke atas atau ke bawah dalam satu kolo
 Menu **Customer** tersedia untuk Owner, Manager, dan Kasir, mengikuti akses cabang. Pencarian mendukung nama dan nomor telepon, termasuk format `08…`/`+62…`. Profil menampilkan seluruh treatment/reservasi, harga, diskon, tagihan, pembayaran, dan terapis. Catatan khusus profil dan catatan per kunjungan memiliki log permanen: isi sebelum/sesudah, ID dan nama staff saat mengubah, waktu WIB, serta nomor revisi. Edit dari tab lama ditolak bila revisinya sudah berubah; catatan kosong dapat disimpan untuk menghapus isi dengan tetap menyimpan jejaknya. Isi catatan tidak dimasukkan ke audit umum atau snapshot Chat AI.
 
 POS menyediakan pemilih customer tersimpan. Transaksi tanpa pilihan profil akan mencocokkan **nama dan nomor telepon yang sama dalam cabang yang sama**. Nama yang sama dengan nomor berbeda tidak digabung. Tanpa nomor telepon, pilih profil tersimpan secara eksplisit pada kunjungan berikutnya. Migrasi menautkan transaksi lama dengan aturan yang sama, mempertahankan snapshot nama/telepon transaksi, dan membuat backup `pre-customer-*.sqlite3` sebelum mengubah transaksi yang sudah ada. Profil lintas cabang tetap terpisah.
+
+Nomor telepon yang diisi pada Customer, reservasi, dan pembelian Gift Voucher harus berformat `08…` untuk Indonesia atau `+kode negara…` untuk luar Indonesia. Format `+628…`/`628…` otomatis diubah menjadi `08…`; spasi dan pemisah nomor dirapikan. Nomor luar negeri tanpa `+` ditolak oleh form dan API. Nomor tetap opsional; identitas pencarian serta pemadanan WhatsApp memakai `phone_key` yang sama setelah perapian.
 
 Database aktif mengikuti `DATABASE_URL`; pada konfigurasi MySQL lokal, data berada di database `presisi` pada server `localhost:3306`. File `backend/var/kamalaya.sqlite3` adalah sumber SQLite yang dipertahankan setelah migrasi. Backup dapat diunduh Owner dari Settings → Backup data. MySQL menghasilkan backup `.sql` dari snapshot InnoDB konsisten, mencakup skema, seluruh data, indeks, trigger, dan kredensial biner. Backup mengandung informasi bisnis, hash password, dan ciphertext kredensial integrasi. Simpan secara privat.
 

@@ -71,9 +71,10 @@ export class Store {
     const jidColumn=row.direction==='outgoing'?'chat_jid':'sender_jid';
     await db.execute(`UPDATE whatsapp_messages SET ${peerColumn}=? WHERE account_id=? AND direction=? AND ${peerColumn}='' AND (${jidColumn}=? OR ${jidColumn}=?)`,[peerPhone,account.id,row.direction,peerJid,alternate||peerJid]);
    }
-   const [duplicates]=await db.execute(`SELECT id,message_type FROM whatsapp_messages WHERE account_id=? AND direction=? AND message_key=? AND ((chat_jid=? AND sender_jid=?) OR (?<>'' AND ${peerColumn}=? AND (chat_jid=? OR (chat_kind='personal' AND ?='personal')))) ORDER BY id LIMIT 1`,[account.id,row.direction,row.message_key,row.chat_jid,row.sender_jid,peerPhone,peerPhone,row.chat_jid,row.chat_kind]);
+   const [duplicates]=await db.execute(`SELECT id,message_type,deleted_at FROM whatsapp_messages WHERE account_id=? AND direction=? AND message_key=? AND ((chat_jid=? AND sender_jid=?) OR (?<>'' AND ${peerColumn}=? AND (chat_jid=? OR (chat_kind='personal' AND ?='personal')))) ORDER BY id LIMIT 1`,[account.id,row.direction,row.message_key,row.chat_jid,row.sender_jid,peerPhone,peerPhone,row.chat_jid,row.chat_kind]);
    if(duplicates.length){
     const old=duplicates[0];
+    if(old.deleted_at!==null)return null;
     if(old.message_type==='stub' && row.message_type!=='stub'){
      await db.execute('UPDATE whatsapp_messages SET message_type=?,body=?,sender_name=?,media_status=?,media_mime=?,media_name=?,media_bytes=? WHERE id=?',[row.message_type,row.body,row.sender_name,row.media_status,row.media_mime,row.media_name,row.media_bytes,old.id]);
      await db.execute("DELETE FROM whatsapp_message_parts WHERE message_id=? AND kind='raw'",[old.id]);await this.parts(db,old.id,'raw',encode(archiveEnvelope(message)));
@@ -96,18 +97,18 @@ export class Store {
  async getMessage(account,key){
   if(isGroupJid(key.remoteJid))return undefined;
   const direction=typeof key.fromMe==='boolean' ? key.fromMe?'outgoing':'incoming' : null;
-  const rows=await this.rows('SELECT id FROM whatsapp_messages WHERE account_id=? AND chat_jid=? AND message_key=?'+(direction?' AND direction=?':'')+' ORDER BY id LIMIT 1',[account.id,key.remoteJid||'',key.id||'',...(direction?[direction]:[])]);
+  const rows=await this.rows('SELECT id FROM whatsapp_messages WHERE account_id=? AND chat_jid=? AND message_key=? AND deleted_at IS NULL'+(direction?' AND direction=?':'')+' ORDER BY id LIMIT 1',[account.id,key.remoteJid||'',key.id||'',...(direction?[direction]:[])]);
   return rows.length?(await this.raw(rows[0].id))?.message:undefined;
  }
- async pendingMedia(){return this.rows("SELECT m.id,m.account_id,m.message_type,m.media_mime,m.media_name,m.media_bytes,a.branch_id,a.instance_key,a.epoch FROM whatsapp_messages m JOIN whatsapp_accounts a ON a.id=m.account_id WHERE m.media_status='pending' AND m.media_attempts<3 AND m.chat_kind<>'group' AND m.chat_jid NOT LIKE '%@g.us' ORDER BY m.id LIMIT 5");}
+ async pendingMedia(){return this.rows("SELECT m.id,m.account_id,m.message_type,m.media_mime,m.media_name,m.media_bytes,a.branch_id,a.instance_key,a.epoch FROM whatsapp_messages m JOIN whatsapp_accounts a ON a.id=m.account_id WHERE m.media_status='pending' AND m.media_attempts<3 AND m.chat_kind<>'group' AND m.chat_jid NOT LIKE '%@g.us' AND m.deleted_at IS NULL AND m.message_type NOT IN ('protocolMessage','stub') ORDER BY m.id LIMIT 5");}
  async saveMedia(account,id,bytes,status='saved'){
   return this.transaction(account,async db=>{
-   const [rows]=await db.execute('SELECT id,message_type,media_mime,media_name FROM whatsapp_messages WHERE id=? AND account_id=?',[id,account.id]);if(!rows.length)return;
+   const [rows]=await db.execute('SELECT id,message_type,media_mime,media_name FROM whatsapp_messages WHERE id=? AND account_id=? AND deleted_at IS NULL',[id,account.id]);if(!rows.length)return;
    if(isVisualAttachment(rows[0].message_type,rows[0].media_mime,rows[0].media_name)){bytes=null;status='not_stored';}
    if(bytes){await db.execute("DELETE FROM whatsapp_message_parts WHERE message_id=? AND kind='media'",[id]);await this.parts(db,id,'media',bytes);}
    await db.execute('UPDATE whatsapp_messages SET media_status=?,media_attempts=media_attempts+1,media_bytes=coalesce(?,media_bytes),media_sha256=? WHERE id=?',[status,bytes?.length??null,bytes?createHash('sha256').update(bytes).digest('hex'):null,id]);
   },{epoch:false});
  }
- async failedMedia(account,id){return this.transaction(account,db=>db.execute("UPDATE whatsapp_messages SET media_status=IF(media_attempts>=2,'unavailable','pending'),media_attempts=media_attempts+1 WHERE id=? AND account_id=?",[id,account.id]),{epoch:false});}
+ async failedMedia(account,id){return this.transaction(account,db=>db.execute("UPDATE whatsapp_messages SET media_status=IF(media_attempts>=2,'unavailable','pending'),media_attempts=media_attempts+1 WHERE id=? AND account_id=? AND deleted_at IS NULL",[id,account.id]),{epoch:false});}
  async close(){await this.pool.end();}
 }

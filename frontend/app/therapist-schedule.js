@@ -334,8 +334,8 @@ export default function TherapistSchedule({
                                 ? person.working
                                   ? "Di luar shift"
                                   : "Libur"
-                                : slot.start < Math.floor(now)
-                                  ? "Sudah lewat"
+                                : schedule.pastDay
+                                  ? "Tanggal lampau"
                                   : "Tidak tersedia"}
                             </span>
                           )}

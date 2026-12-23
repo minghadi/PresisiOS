@@ -78,6 +78,14 @@ class Database
             try{$this->pdo->exec('ALTER TABLE whatsapp_accounts ADD COLUMN messages_cleared_at VARCHAR(32)');}
             catch(\PDOException $error){if(!in_array((string)$error->getCode(),['42S21','42701'],true) && !str_contains($error->getMessage(),'duplicate column'))throw $error;}
         }
+        $deleted=$this->isMySql()
+            ? $this->one("SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='whatsapp_messages' AND column_name='deleted_at'")
+            : ($this->isPostgres() ? $this->one("SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='whatsapp_messages' AND column_name='deleted_at'")
+            : in_array('deleted_at',array_column($this->rows('PRAGMA table_info(whatsapp_messages)'),'name'),true));
+        if(!$deleted){
+            try{$this->pdo->exec('ALTER TABLE whatsapp_messages ADD COLUMN deleted_at VARCHAR(32)');}
+            catch(\PDOException $error){if(!in_array((string)$error->getCode(),['42S21','42701'],true) && !str_contains($error->getMessage(),'duplicate column'))throw $error;}
+        }
     }
 
     public function isMySql(): bool

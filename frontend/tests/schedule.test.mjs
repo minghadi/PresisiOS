@@ -169,15 +169,15 @@ test("drag selection pre-fills date, therapist and duration in both directions",
   );
 });
 
-test("drag selection rejects past times, holidays, inactive or historical therapists", () => {
+test("drag selection accepts elapsed times today and rejects earlier dates", () => {
   const choice = { therapistId: 1, anchor: 660, current: 660 };
-  assert.match(
+  assert.equal(
     reservationSelection(
       buildSchedule(data([]), "2026-11-26"),
       "2026-11-26",
       choice,
-    ).error,
-    /lewat/,
+    ).planned,
+    "2026-11-26T11:00",
   );
   assert.match(
     reservationSelection(
@@ -185,8 +185,15 @@ test("drag selection rejects past times, holidays, inactive or historical therap
       "2026-11-25",
       choice,
     ).error,
-    /lewat/,
+    /sebelum hari ini/,
   );
+  const midnightInput = {...data([]), clock:"2026-11-27T00:00:00"};
+  assert.match(reservationSelection(buildSchedule(midnightInput,"2026-11-26"),"2026-11-26",choice).error,/sebelum hari ini/);
+  assert.equal(reservationSelection(buildSchedule(midnightInput,"2026-11-27"),"2026-11-27",choice).planned,"2026-11-27T11:00");
+});
+
+test("drag selection rejects holidays, inactive or historical therapists", () => {
+  const choice = { therapistId: 1, anchor: 660, current: 660 };
   assert.match(
     reservationSelection(
       buildSchedule(data([]), "2026-11-29"),

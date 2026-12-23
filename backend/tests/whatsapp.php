@@ -61,7 +61,47 @@ $db->run("UPDATE whatsapp_messages SET media_status='saved',media_mime='applicat
 $db->run("INSERT INTO whatsapp_message_parts SELECT 204,kind,part,chunk_data FROM whatsapp_message_parts WHERE message_id=201");actor(3);check(request('whatsapp/messages/204/media')->getContent()===$bytes,'Outgoing attachments obey the same authenticated download path');reject('whatsapp/messages/205/media',null,403);actor(1);
 for($i=0;$i<60;$i++)$db->run("INSERT INTO whatsapp_messages(account_id,branch_id,chat_jid,message_key,sender_jid,chat_kind,message_type,body,sent_at,received_at,source) VALUES(101,1,'page@s.whatsapp.net',?,'page@s.whatsapp.net','personal','conversation','PAGINATION',?,?,'history')",['page-'.$i,($i%2?'2026-11-25':'2026-11-26').'T10:00:00',Database::stamp()]);
 $page=request('whatsapp/messages?branch=1&q=PAGINATION');check(count($page['items'])===50 && $page['has_more'],'Pagination first page');$next=request('whatsapp/messages?branch=1&q=PAGINATION&before='.$page['next_before']);check(count($next['items'])===10 && !$next['has_more'],'Chronological cursor includes late-arriving history');check(!array_intersect(array_column($page['items'],'id'),array_column($next['items'],'id')),'Pages do not overlap');reject('whatsapp/messages?branch=1&before=203',null,404);
+$visible=count(request('whatsapp/messages?branch=1')['items']);
+foreach(['protocolMessage','stub'] as $type)$db->run("INSERT INTO whatsapp_messages(account_id,branch_id,chat_jid,message_key,sender_jid,chat_kind,message_type,body,sent_at,received_at,source) VALUES(101,1,'legacy@s.whatsapp.net',?,'legacy@s.whatsapp.net','personal',?,'SYSTEM ROW',?,?,'history')",['legacy-'.$type,$type,Database::stamp(),Database::stamp()]);
+check(count(request('whatsapp/messages?branch=1')['items'])===$visible && request('whatsapp/messages?branch=1&q=SYSTEM%20ROW')['items']===[],'Legacy protocol and stub rows are hidden from lists and search');
+check(request('whatsapp/messages?branch=1')['can_remove_messages'],'Owner sees per-message removal');
+$remove=['branch_id'=>1,'confirmation'=>'HAPUS'];
+foreach([2,3,4] as $uid){actor($uid);$db->run('INSERT INTO role_permissions(role,feature,level) VALUES(?,?,2) ON CONFLICT(role,feature) DO UPDATE SET level=excluded.level',[$ops->user['role'],'whatsapp']);check(!request('whatsapp/messages?branch=1')['can_remove_messages'],'Non-owner never sees per-message removal');reject('whatsapp/messages/201/remove',$remove,403);}
+actor(1);reject('whatsapp/messages/201/remove',[...$remove,'confirmation'=>''],400);reject('whatsapp/messages/201/remove',[...$remove,'branch_id'=>2],404);reject('whatsapp/messages/205/remove',$remove,404);
+$authBeforeRemove=$db->rows('SELECT * FROM whatsapp_auth ORDER BY account_id');$customersBeforeRemove=$db->rows('SELECT * FROM customers ORDER BY id');
+foreach([201,204] as $messageId){
+ check(request('whatsapp/messages/'.$messageId.'/remove',$remove)['removed'],'Owner removes incoming and outgoing messages');
+ $redacted=$db->one('SELECT * FROM whatsapp_messages WHERE id=?',[$messageId]);check($redacted['deleted_at']===Database::stamp() && $redacted['body']==='' && $redacted['sender_name']==='' && $redacted['media_name']===null,'Removal erases body, display name and file metadata');
+ check($db->one('SELECT count(*) n FROM whatsapp_message_parts WHERE message_id=?',[$messageId])['n']===0,'Removal erases raw/media content');reject('whatsapp/messages/'.$messageId.'/media',null,404);
+}
+check(request('whatsapp/messages?branch=1&customer=11')['items']===[],'Removed messages disappear from Customer conversation');
+reject('whatsapp/messages?branch=1&before=201',null,404);
+$removeAudits=$db->one("SELECT count(*) n FROM audit WHERE action='WhatsApp: pesan dihapus'")['n'];request('whatsapp/messages/201/remove',$remove);
+check($db->one("SELECT count(*) n FROM audit WHERE action='WhatsApp: pesan dihapus'")['n']===$removeAudits && $removeAudits===2,'Removal retries do not duplicate audit entries');
+check($db->rows('SELECT * FROM whatsapp_auth ORDER BY account_id')===$authBeforeRemove && $db->rows('SELECT * FROM customers ORDER BY id')===$customersBeforeRemove,'Per-message removal preserves auth and Customer data');
+check($db->one('SELECT deleted_at FROM whatsapp_messages WHERE id=205')['deleted_at']===null,'Other branch messages remain available');
+$clear=['branch_id'=>1,'version'=>request('whatsapp?branch=1')['account']['version'],'confirmation'=>'HAPUS'];
+check(request('whatsapp?branch=1')['can_clear_history'],'Owner may clear history');
+foreach([2,3,4] as $uid){actor($uid);$db->run('INSERT INTO role_permissions(role,feature,level) VALUES(?,?,2) ON CONFLICT(role,feature) DO UPDATE SET level=excluded.level',[$ops->user['role'],'whatsapp']);check(!request('whatsapp?branch=1')['can_clear_history'],'Non-owner never sees history deletion capability');reject('whatsapp/clear-history',$clear,403);}
+actor(1);
+foreach(['','hapus',' HAPUS','HAPUS ',null] as $confirmation)reject('whatsapp/clear-history',[...$clear,'confirmation'=>$confirmation],400);
+reject('whatsapp/clear-history',[...$clear,'version'=>$clear['version']-1],409);
+$accountBefore=$db->one('SELECT * FROM whatsapp_accounts WHERE branch_id=1');$authBefore=$db->rows('SELECT * FROM whatsapp_auth ORDER BY account_id');$contactsBefore=$db->rows('SELECT * FROM whatsapp_contacts ORDER BY account_id,jid');$customersBefore=$db->rows('SELECT * FROM customers ORDER BY id');
+$db->run("INSERT INTO whatsapp_message_parts VALUES(203,'raw',0,'other branch payload')");
+$messagesBefore=$db->one('SELECT count(*) n FROM whatsapp_messages WHERE branch_id=1 AND deleted_at IS NULL')['n'];
+$cleared=request('whatsapp/clear-history',$clear);
+check($cleared['deleted_messages']===$messagesBefore && $db->one('SELECT count(*) n FROM whatsapp_messages WHERE branch_id=1')['n']===0,'Clear removes every message direction and legacy group row in the selected branch');
+check(request('whatsapp/messages?branch=1')['items']===[] && request('whatsapp/messages?branch=1&customer=11')['items']===[],'Inbox and Customer history are empty after clearing');
+check($db->one('SELECT count(*) n FROM whatsapp_message_parts')['n']===1 && $db->one("SELECT chunk_data FROM whatsapp_message_parts WHERE message_id=203")['chunk_data']==='other branch payload','Clear deletes media/raw parts and preserves other branch attachments');
+check($db->rows('SELECT * FROM whatsapp_auth ORDER BY account_id')===$authBefore && $db->rows('SELECT * FROM whatsapp_contacts ORDER BY account_id,jid')===$contactsBefore && $db->rows('SELECT * FROM customers ORDER BY id')===$customersBefore,'Clear preserves authentication, contacts and Customer data');
+$accountAfter=$db->one('SELECT * FROM whatsapp_accounts WHERE branch_id=1');$allowed=array_flip(['version','messages_cleared_at','last_message_at','changed_by','updated_at']);
+check(array_diff_key($accountBefore,$allowed)===array_diff_key($accountAfter,$allowed),'Clear preserves connection, QR, epoch and account identity');
+check($accountAfter['messages_cleared_at']===Database::stamp() && $accountAfter['last_message_at']===null && $accountAfter['version']===$clear['version']+1,'Clear records cutoff and advances optimistic revision');
+$audit=$db->one("SELECT * FROM audit WHERE action='WhatsApp: riwayat dihapus' ORDER BY id DESC LIMIT 1");$details=json_decode($audit['details'],true);
+check($audit['user_id']===1 && $audit['branch_id']===1 && $details['jumlah_pesan']===$messagesBefore,'Clear audit records Owner, branch and count without message content');
+reject('whatsapp/clear-history',$clear,409);reject('whatsapp/messages/201/media',null,404);
+check(request('whatsapp/clear-history',[...$clear,'version'=>$accountAfter['version']])['deleted_messages']===0,'Repeated clear of an empty archive is safe');
 $db->run('UPDATE users SET branch_id=2 WHERE branch_id=1');$db->begin();try{(new BranchService($db,$ops))->delete(1,['version'=>1,'confirmation'=>'HAPUS','permanent'=>true]);$db->finish(true);}catch(Throwable $e){$db->finish(false);throw $e;}
-check(!$db->one('SELECT id FROM whatsapp_accounts WHERE id=101') && !$db->one('SELECT id FROM whatsapp_messages WHERE branch_id=1'),'Permanent branch deletion removes WhatsApp account and messages');check($db->one('SELECT count(*) n FROM whatsapp_message_parts')['n']===0,'Permanent deletion removes media chunks');check($db->one('SELECT id FROM whatsapp_accounts WHERE id=102')!==null && $db->one('SELECT id FROM whatsapp_messages WHERE id=203')!==null,'Other branch account and messages preserved');
+check(!$db->one('SELECT id FROM whatsapp_accounts WHERE id=101') && !$db->one('SELECT id FROM whatsapp_messages WHERE branch_id=1'),'Permanent branch deletion removes WhatsApp account and messages');check($db->one('SELECT count(*) n FROM whatsapp_message_parts')['n']===1,'Permanent deletion preserves other branch chunks');check($db->one('SELECT id FROM whatsapp_accounts WHERE id=102')!==null && $db->one('SELECT id FROM whatsapp_messages WHERE id=203')!==null,'Other branch account and messages preserved');
 unlink($directory.'/worker-health.json');rmdir($directory);
 echo "Passed {$checks} WhatsApp permissions, QR privacy, matching, history, media and deletion checks (".$db->connection['driver'].").",PHP_EOL;

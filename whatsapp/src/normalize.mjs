@@ -33,8 +33,12 @@ export function phoneFromJid(jid){
 }
 export const text=(value,max=255)=>Array.from(String(value||'')).slice(0,max).join('');
 export const isGroupJid=jid=>String(jid||'').endsWith('@g.us');
+export function isSystemMessage(message){
+ const type=getContentType(normalizeMessageContent(message?.message)||{}) || 'stub';
+ return type==='protocolMessage' || type==='stub';
+}
 export async function normalize(message,source='live',lookup=async()=>null,identity={}){
- const key=message?.key;if(!key?.id || !key.remoteJid || isGroupJid(key.remoteJid))return null;
+ const key=message?.key;if(!key?.id || !key.remoteJid || isGroupJid(key.remoteJid) || isSystemMessage(message))return null;
  const outgoing=key.fromMe===true,self=typeof identity==='string'?{phone:identity}:identity;
  const selfPhone=self.phone || phoneFromJid(self.jid);
  const chat=String(key.remoteJid),kind=chat.endsWith('@g.us')?'group':chat.endsWith('@newsletter')?'newsletter':chat.endsWith('@broadcast')?'broadcast':'personal';

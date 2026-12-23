@@ -2,7 +2,7 @@ import makeWASocket,{Browsers,DisconnectReason,makeCacheableSignalKeyStore,downl
 import QRCode from 'qrcode';
 import pino from 'pino';
 import {createHash} from 'node:crypto';
-import {stamp,phoneFromJid,encode,text,isGroupJid} from './normalize.mjs';
+import {stamp,phoneFromJid,encode,text,isGroupJid,isSystemMessage} from './normalize.mjs';
 import {isVisualAttachment} from './media-policy.mjs';
 const logger=pino({level:'silent'});
 export class Engine {
@@ -40,7 +40,7 @@ export class Engine {
   session.socket=socket;this.sockets.set(account.id,session);
   const serial=fn=>{session.chain=session.chain.then(fn).catch(error=>this.options.onError?.(error));return session.chain;};
   const capture=(message,source)=>this.task(async()=>{
-   if(session.stopped || isGroupJid(message?.key?.remoteJid))return;
+   if(session.stopped || isGroupJid(message?.key?.remoteJid) || isSystemMessage(message))return;
    const sender=message.key?.participant || message.key?.remoteJid;
    if(sender?.endsWith('@lid') && !message.key?.participantAlt && !message.key?.remoteJidAlt){
     try{const pn=await socket.signalRepository?.lidMapping?.getPNForLID(sender);if(pn)await this.store.contact(account,{lid:sender,pn});}catch{}

@@ -471,8 +471,7 @@ class Operations
         $svc = CatalogService::offer($this->db,$bid,(int)($p['service_id'] ?? 0));
         Database::check($svc && $svc['active'] && $svc['price'] > 0,'Jasa tidak ditawarkan atau harga cabang belum diatur.');
         $start = self::date($p['planned'] ?? null);
-        $now = Database::now(); $minute = $now->setTime((int) $now->format('H'),(int) $now->format('i'));
-        Database::check($start >= $minute->modify('-1 minute'),'Waktu reservasi tidak boleh di masa lalu.');
+        Database::check($start->format('Y-m-d') >= Database::now()->format('Y-m-d'),'Tanggal reservasi tidak boleh sebelum hari ini.');
         $kind = $p['kind'] ?? ''; Database::check(in_array($kind,['reservasi','walk-in'],true),'Jenis kedatangan tidak valid.');
         $end = $start->modify('+'.($svc['duration']+($kind === 'reservasi' ? 15 : 0)).' minutes');
         Database::check($start->format('H') >= 11 && $end->format('Y-m-d') === $start->format('Y-m-d') && $end->format('H') < 20,'Treatment termasuk buffer harus selesai sebelum pukul 20.00.');

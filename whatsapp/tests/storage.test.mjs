@@ -44,7 +44,7 @@ if(!url){test('MySQL storage integration (set isolated KAMALAYA_TEST_DATABASE_UR
  test('spool retains a full payload when a later placeholder has the same message key',async()=>{
   const full=msg('spooled-placeholder',{conversation:'Pesan utuh tersimpan'}),stub=msg('spooled-placeholder');delete stub.message;stub.messageStubType=2;
   await spool.enqueue(account,full,'live','628999999999');await spool.enqueue(account,stub,'history','628999999999');
-  assert.equal((await readdir(spool.directory)).length,2);await spool.drain(store);
+  assert.equal((await readdir(spool.directory)).length,1);await spool.drain(store);
   const rows=await store.rows("SELECT body FROM whatsapp_messages WHERE message_key='spooled-placeholder'");assert.equal(rows.length,1);assert.equal(rows[0].body,'Pesan utuh tersimpan');
  });
  test('group messages never enter the spool or SQL, including replay of an old queued group message',async()=>{
@@ -82,10 +82,12 @@ if(!url){test('MySQL storage integration (set isolated KAMALAYA_TEST_DATABASE_UR
   await store.contact(account,{lid:'555@lid',pn:'628123456789@s.whatsapp.net',name:'Sari'});
   const rows=await store.rows("SELECT account_id,sender_phone FROM whatsapp_messages WHERE sender_jid='555@lid' ORDER BY account_id");assert.equal(rows[0].sender_phone,'628123456789');assert.equal(rows[1].sender_phone,'');
  });
- test('verified PN aliases deduplicate history and replace placeholders with full messages',async()=>{
+ test('verified PN aliases deduplicate full messages and upgrade legacy placeholders',async()=>{
   const key={remoteJid:'777@lid'};
   const stub=msg('alias-upgrade',undefined,key);delete stub.message;stub.messageStubType=2;
-  const id=await store.ingest(account,stub);
+  assert.equal(await store.ingest(account,stub),null);
+  const legacy=await store.rows("INSERT INTO whatsapp_messages(account_id,branch_id,chat_jid,message_key,sender_jid,chat_kind,message_type,body,sent_at,received_at,source) VALUES(1,1,'777@lid','alias-upgrade','777@lid','personal','stub','Legacy stub','2026-11-26T11:00:00','2026-11-26T11:00:00','live')");
+  const id=legacy.insertId;
   assert.equal((await store.rows('SELECT message_type FROM whatsapp_messages WHERE id=?',[id]))[0].message_type,'stub');
   const full=msg('alias-upgrade',{conversation:'Isi pesan lengkap'},{remoteJid:'628123456789@s.whatsapp.net',remoteJidAlt:'777@lid'});
   assert.equal(await store.ingest(account,full,'history'),id);
@@ -138,6 +140,32 @@ if(!url){test('MySQL storage integration (set isolated KAMALAYA_TEST_DATABASE_UR
   await store.rows("UPDATE whatsapp_messages SET media_status='pending' WHERE id IN (?,?,?)",[id.id,sent.id,doc]);let downloads=0;engine.download=async()=>{downloads++;throw new Error('Visual file must not be downloaded');};await engine.media();assert.equal(downloads,0);
   await store.saveMedia(account,id.id,Buffer.from('SHOULD_NOT_BE_STORED'));assert.equal((await store.rows("SELECT count(*) n FROM whatsapp_message_parts WHERE kind='media' AND message_id IN (?,?,?)",[id.id,sent.id,doc]))[0].n,0);
   assert.equal((await store.rows("SELECT count(*) n FROM whatsapp_messages WHERE id IN (?,?,?) AND media_status='not_stored'",[id.id,sent.id,doc]))[0].n,3);
+ });
+ test('protocol and stub payloads never enter SQL or spool, including legacy queued jobs',async()=>{
+  for(const fromMe of [false,true])for(const source of ['live','history'])for(const content of [null,{protocolMessage:{type:0}}]){
+   const value=msg(`system-${fromMe}-${source}-${!!content}`,content,{fromMe});if(!content)delete value.message;
+   await spool.enqueue(account,value,source,'628999999999');assert.equal((await readdir(spool.directory)).length,0);
+   assert.equal(await store.ingest(account,value,source),null);
+   const name=`${account.id}-${account.instance_key}-${createHash('sha256').update(encode(value)).digest('hex')}.bin`;
+   await writeFile(resolve(spool.directory,name),store.vault.seal(encode({account,message:value,source}),name));
+   await spool.drain(store);assert.equal((await readdir(spool.directory)).length,0);
+  }
+  assert.equal((await store.rows("SELECT count(*) n FROM whatsapp_messages WHERE message_type IN ('protocolMessage','stub')"))[0].n,0);
+ });
+ test('Owner removal erases payloads and rejects replay without suppressing other messages or branches',async()=>{
+  for(const fromMe of [false,true]){
+   const value=msg(`removed-${fromMe}`,{documentMessage:{mimetype:'application/pdf',fileName:'private.pdf',caption:'Private content'}},{fromMe,remoteJid:'7777@lid',remoteJidAlt:'628155556666@s.whatsapp.net'});
+   const id=await store.ingest(account,value);await store.saveMedia(account,id,Buffer.from('private attachment'));
+   execFileSync('php',['-r',`require 'vendor/autoload.php';$db=new App\\Database();$ops=new App\\Operations($db,new App\\Access($db));$ops->user=$db->one('SELECT * FROM users WHERE id=1');$db->begin();try{(new App\\WhatsAppService($db,$ops))->dispatch(Symfony\\Component\\HttpFoundation\\Request::create('/api/whatsapp/messages/'.$argv[1].'/remove','POST'),'whatsapp/messages/'.$argv[1].'/remove',['branch_id'=>1,'confirmation'=>'HAPUS']);$db->finish(true);}catch(Throwable $e){$db->finish(false);throw $e;}`,String(id)],{cwd:resolve(root,'backend'),env:{...process.env,APP_ENV:'test',DATABASE_URL:url},stdio:'pipe'});
+   const [removed]=await store.rows('SELECT body,deleted_at,media_name FROM whatsapp_messages WHERE id=?',[id]);assert.equal(removed.body,'');assert.ok(removed.deleted_at);assert.equal(removed.media_name,null);
+   assert.equal((await store.rows('SELECT count(*) n FROM whatsapp_message_parts WHERE message_id=?',[id]))[0].n,0);
+   for(const source of ['live','history'])assert.equal(await store.ingest(account,value,source),null);
+   const alias={...value,key:{...value.key,remoteJid:'628155556666@s.whatsapp.net',remoteJidAlt:'7777@lid'}};assert.equal(await store.ingest(account,alias,'history'),null);
+   await spool.enqueue(account,value,'history','628999999999');await spool.drain(store);assert.equal((await readdir(spool.directory)).length,0);
+   await store.saveMedia(account,id,Buffer.from('late attachment'));await store.failedMedia(account,id);assert.equal((await store.rows('SELECT count(*) n FROM whatsapp_message_parts WHERE message_id=?',[id]))[0].n,0);assert.equal((await store.rows('SELECT media_status FROM whatsapp_messages WHERE id=?',[id]))[0].media_status,'none');
+   assert.equal(await store.getMessage(account,value.key),undefined);assert.ok(!(await store.pendingMedia()).some(row=>row.id===id));
+   assert.equal(typeof await store.ingest(other,value,'history'),'number');assert.equal(typeof await store.ingest(account,msg(`after-removal-${fromMe}`)),'number');
+  }
  });
  test('cleared archives reject old history/live/spool while keeping newer messages and other branches',async()=>{
   const base=msg('clear-base'),cutoff=(await normalize(base)).sent_at;await store.rows('UPDATE whatsapp_accounts SET messages_cleared_at=? WHERE id=1',[cutoff]);

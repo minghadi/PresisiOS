@@ -11,11 +11,17 @@ Setiap cabang memiliki satu koneksi Baileys, status, sesi login, dan arsip pesan
 
 QR diperbarui otomatis dan hanya diberikan kepada pengguna dengan izin **Kelola koneksi WhatsApp**. Nomor, nama akun, waktu koneksi, dan waktu pesan terakhir tersedia pada kartu koneksi. **Jeda koneksi** menghentikan pembacaan tanpa menghapus sesi; **Hubungkan WhatsApp** dapat melanjutkannya. **Putuskan perangkat** mengeluarkan sesi, lalu menghapus kredensial sesi lokal. Kedua tindakan tersebut mempertahankan pesan yang sudah tersimpan. Perintah diproses worker; ketika layanan belum aktif, dashboard menampilkan petunjuk untuk menjalankan ulang aplikasi.
 
+**Hapus riwayat chat** hanya tersedia untuk **Owner**, pada cabang yang sedang dipilih. Ketik `HAPUS` lalu klik **Hapus permanen** untuk menghapus seluruh pesan masuk/keluar beserta payload dan lampiran tersimpan di cabang tersebut. Data Customer, pemetaan kontak, koneksi, dan kredensial tetap tersimpan. Tindakan dicatat di Riwayat aktivitas dengan Owner, cabang, jumlah pesan, dan waktu penghapusan. Batas waktu arsip mencegah history/antrean lama dimasukkan kembali; pesan baru setelah penghapusan tetap dicatat. Akses ini tidak dapat dialihkan kepada role lain melalui izin WhatsApp biasa.
+
+Setiap pesan di halaman WhatsApp memiliki tombol **Remove** untuk **Owner**. Klik Remove, lalu **Hapus pesan ini** untuk menghapus isi, payload mentah, dan lampiran pesan tersebut dari arsip Kamalaya. Pesan hilang dari inbox, pencarian, percakapan Customer, cursor, dan unduhan. Identitas teknis minimal dengan `deleted_at` dipertahankan agar pesan yang sama tidak masuk kembali melalui history, alias PN/LID, atau antrean lama; isinya tidak dapat dipulihkan melalui aplikasi. Penghapusan tidak menghapus pesan pada ponsel/WhatsApp dan tidak memengaruhi pesan lain, data Customer, atau koneksi. Audit hanya mencatat ID pesan, jenis, arah, Owner, cabang, dan waktu. Manager maupun role lain tetap ditolak oleh API meskipun diberi akses Kelola WhatsApp.
+
 ## Pesan dan Customer
 
 Arsip menyimpan pesan masuk dan keluar: pesan pribadi, broadcast/status, dan channel yang tersedia melalui WhatsApp. **Pesan grup WhatsApp diabaikan pada kedua arah**, termasuk teks, lampiran, edit, reaksi, serta sinkronisasi riwayat grup. Baileys dikonfigurasi untuk mengabaikan JID grup; pemeriksaan yang sama berlaku sebelum pencarian pengirim/penerima, antrean disk, dan penyimpanan database. Antrean grup dari versi sebelumnya dibuang saat diproses ulang. Pesan grup lama dikecualikan dari inbox, pencarian, riwayat Customer, unduhan, dan antrean lampiran; perubahan ini tidak menghapus record lama secara permanen.
 
 Pesan keluar ditandai **Keluar**, dengan nomor pengirim cabang dan nomor penerima. Riwayat Customer memuat pesan masuk serta balasannya. Nomor cabang tidak dipakai sebagai nomor Customer untuk pesan keluar. Identitas LID penerima yang belum diketahui menunggu pemetaan nomor resmi WhatsApp. Riwayat awal kedua arah diimpor sejauh disediakan WhatsApp; fitur ini tidak menjamin seluruh pesan lama atau pesan yang sudah hilang dapat dipulihkan.
+
+Pesan bertipe **`protocolMessage` dan `stub` diabaikan**, baik masuk maupun keluar, live maupun history, termasuk pesan yang dibungkus ephemeral. Filter berlaku sebelum antrean disk dan penyimpanan SQL; antrean lama dengan tipe tersebut dibuang saat diproses. Record historis bertipe tersebut juga dikecualikan dari API dan unduhan. Bila placeholder kemudian diterima sebagai pesan lengkap, isi pesan lengkap tetap dapat disimpan.
 
 Pesan ditampilkan berdasarkan waktu kirim WIB, dengan pencarian nama/nomor Customer/isi, filter jenis percakapan, filter **Arah pesan: Masuk & keluar / Masuk / Keluar**, dan halaman **Pesan lebih lama**. Pesan terbaru diperbarui setiap lima detik; status dan QR setiap tiga detik ketika halaman terlihat. Teks, caption, kontak, lokasi, reaksi, polling, jenis pesan, identitas pengirim, nomor penerima, waktu kirim/terima, serta payload yang telah disaring sesuai kebijakan lampiran disimpan dalam database. Jenis yang belum didukung tetap memiliki data pesan dan penanda pada inbox. Pembaruan isi pesan dicatat sebagai entri tersendiri.
 
@@ -55,6 +61,8 @@ Migrasi otomatis menambah lima tabel: `whatsapp_accounts`, `whatsapp_auth`, `wha
 | --- | --- |
 | `GET /api/whatsapp?branch=<id>` | Status koneksi dan QR untuk pengguna yang berhak |
 | `POST /api/whatsapp` | `{branch_id, action: connect/pause/logout, version}` dengan session dan CSRF |
+| `POST /api/whatsapp/clear-history` | Owner saja: `{branch_id, version, confirmation: "HAPUS"}` menghapus arsip cabang tanpa memutuskan sesi |
+| `POST /api/whatsapp/messages/<id>/remove` | Owner saja: `{branch_id, confirmation: "HAPUS"}` menghapus isi/lampiran satu pesan dan mencegah replay |
 | `GET /api/whatsapp/messages?branch=<id>&q=…&kind=…&direction=…&customer=…&before=…` | Arsip 50 pesan, filter arah incoming/outgoing, pemadanan customer, dan cursor |
 | `GET /api/whatsapp/messages/<id>/media` | Unduhan lampiran dengan autentikasi dan pemeriksaan cabang |
 

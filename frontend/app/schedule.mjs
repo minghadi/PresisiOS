@@ -105,6 +105,7 @@ export function buildSchedule(data, day) {
     jobs,
     slots,
     today,
+    pastDay: day < data.clock.slice(0, 10),
     now,
     unassigned: jobs.filter((job) => !job.booking.therapist_id),
   };
@@ -130,8 +131,8 @@ export function reservationSelection(schedule, day, selection) {
     return { error: "Terapis tidak aktif atau sedang libur." };
   if (![30, 60, 90, 120].includes(duration))
     return { error: "Pilih durasi treatment 30, 60, 90, atau 120 menit." };
-  if (start < Math.floor(schedule.now))
-    return { error: "Waktu reservasi sudah lewat. Pilih waktu berikutnya." };
+  if (schedule.pastDay)
+    return { error: "Tanggal reservasi tidak boleh sebelum hari ini." };
   if (
     start < 660 ||
     end + 15 >= 1200 ||

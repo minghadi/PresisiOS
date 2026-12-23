@@ -8,7 +8,8 @@ const types={conversation:'Teks',extendedTextMessage:'Teks',imageMessage:'Foto',
 const statuses={disconnected:'Belum terhubung',paused:'Dijeda',connecting:'Menghubungkan…',qr:'Menunggu scan QR',connected:'Terhubung',disconnecting:'Memutuskan perangkat…',error:'Perlu diperiksa'};
 
 export default function WhatsApp({api,branch,branchName,canRead,canManage,onCustomer}){
- const [data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[revision,setRevision]=useState(0);
+ const [data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[revision,setRevision]=useState(0),[archiveRevision,setArchiveRevision]=useState(0);
+ useEffect(()=>{setData(null);setError('');},[branch]);
  useEffect(()=>{
   const controller=new AbortController();
   async function load(){try{const result=await api(`whatsapp?branch=${branch}`,undefined,controller.signal);if(!controller.signal.aborted){setData(result);setError('');}}catch(e){if(e.name!=='AbortError')setError(e.message);}}
@@ -40,14 +41,37 @@ export default function WhatsApp({api,branch,branchName,canRead,canManage,onCust
      {!manage && <p className="muted">QR dan pengaturan koneksi hanya tersedia bagi pengguna dengan akses Kelola koneksi WhatsApp.</p>}
      <div className="wa-summary"><small>Pesan terakhir tersimpan</small><strong>{when(account?.last_message_at)}</strong></div>
      <p className="muted">Koneksi menyimpan pesan masuk dan keluar selama layanan berjalan. Riwayat awal mengikuti data yang tersedia dari WhatsApp. Jeda atau putuskan perangkat tidak menghapus pesan yang sudah tersimpan.</p>
+     {data?.can_clear_history && <ClearWhatsAppHistory key={branch} api={api} branch={branch} branchName={branchName} version={account?.version || 0} disabled={busy} saved={(result)=>{setData(result);setArchiveRevision(v=>v+1);}}/>}
     </div>
    </section>
-   {canRead?<WhatsAppMessages api={api} branch={branch} onCustomer={onCustomer}/>:<section className="panel panel-body"><p>Akses pesan WhatsApp belum diberikan untuk peran ini.</p></section>}
+   {canRead?<WhatsAppMessages key={`${branch}-${archiveRevision}`} api={api} branch={branch} onCustomer={onCustomer} onRemoved={()=>setRevision(v=>v+1)}/>:<section className="panel panel-body"><p>Akses pesan WhatsApp belum diberikan untuk peran ini.</p></section>}
   </div>
  </div>;
 }
 
-export function WhatsAppMessages({api,branch,customer=null,onCustomer,compact=false}){
+function ClearWhatsAppHistory({api,branch,branchName,version,disabled,saved}){
+ const [confirming,setConfirming]=useState(false),[confirmation,setConfirmation]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[success,setSuccess]=useState('');
+ async function submit(event){
+  event.preventDefault();if(busy || disabled || confirmation!=='HAPUS')return;
+  setBusy(true);setError('');setSuccess('');
+  try{
+   const result=await api('whatsapp/clear-history',{branch_id:branch,version,confirmation});
+   saved(result);setConfirming(false);setConfirmation('');setSuccess(`${result.deleted_messages} pesan WhatsApp di ${branchName} telah dihapus.`);
+  }catch(e){setError(e.message);}finally{setBusy(false);}
+ }
+ return <div className="form-stack">
+  {!confirming?<button className="danger" disabled={disabled} onClick={()=>{setConfirming(true);setError('');setSuccess('');}}>Hapus riwayat chat</button>:<form className="form-stack" onSubmit={submit}>
+   <strong>Hapus riwayat WhatsApp · {branchName}</strong>
+   <p>Seluruh pesan masuk, pesan keluar, dan lampiran tersimpan di cabang ini akan dihapus permanen. Data Customer dan koneksi WhatsApp tetap tersimpan. Riwayat lama tidak diimpor kembali; pesan baru tetap dicatat.</p>
+   <label>Ketik HAPUS untuk konfirmasi<input name="confirmation" value={confirmation} onChange={event=>setConfirmation(event.target.value)} autoComplete="off" spellCheck={false} required disabled={busy || disabled}/></label>
+   {error && <p className="form-error" role="alert">{error}</p>}
+   <div className="actions"><button type="button" disabled={busy} onClick={()=>{setConfirming(false);setConfirmation('');}}>Batal</button><button className="danger" disabled={busy || disabled || confirmation!=='HAPUS'}>{busy?'Menghapus…':'Hapus permanen'}</button></div>
+  </form>}
+  {success && <p role="status">{success}</p>}
+ </div>;
+}
+
+export function WhatsAppMessages({api,branch,customer=null,onCustomer,onRemoved,compact=false}){
  const [query,setQuery]=useState(''),[kind,setKind]=useState(''),[direction,setDirection]=useState(''),[before,setBefore]=useState(0),[data,setData]=useState(null),[error,setError]=useState(''),[revision,setRevision]=useState(0);
  useEffect(()=>{setBefore(0);setData(null);},[branch,customer,query,kind,direction]);
  useEffect(()=>{
@@ -80,8 +104,22 @@ export function WhatsAppMessages({api,branch,customer=null,onCustomer,compact=fa
     {message.media_status==='unavailable' && <small className="muted">File belum tersedia dari WhatsApp. Isi dan informasi pesan tetap tersimpan.</small>}
     {message.media_status==='too_large' && <small className="muted">Lampiran melebihi batas penyimpanan. Isi dan informasi pesan tetap tersimpan.</small>}
     {!customer && (message.customers.length>0 ? <div className="wa-customer-links"><small>{message.customers.length>1?'Nomor ini cocok dengan beberapa profil customer:':'Tersambung ke customer:'}</small>{message.customers.map(c=><a href={`?branch=${branch}&customer=${c.id}`} key={c.id} onClick={onCustomer?event=>{event.preventDefault();onCustomer(c.id);}:undefined}>{c.name}<Icon name="arrow"/></a>)}</div> : <small className="muted">{message.contact_phone?'Belum ada profil customer yang cocok atau akses Customer belum diberikan.':'Nomor customer belum tersedia; pencocokan menunggu identitas nomor dari WhatsApp.'}</small>)}
+    {!customer && data.can_remove_messages && <RemoveWhatsAppMessage api={api} branch={branch} id={message.id} removed={()=>{setData(null);setBefore(0);setRevision(v=>v+1);onRemoved?.();}}/>}
    </article>)}
   </div>}
   {data && <div className="panel-body wa-pagination"><span>{data.items.length} pesan ditampilkan</span><div>{before>0 && <button onClick={()=>page(0)}>Ke pesan terbaru</button>}{data.has_more && <button onClick={()=>page(data.next_before)}>Pesan lebih lama</button>}</div></div>}
  </section>;
+}
+
+function RemoveWhatsAppMessage({api,branch,id,removed}){
+ const [confirming,setConfirming]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ async function remove(){
+  if(busy)return;setBusy(true);setError('');
+  try{await api(`whatsapp/messages/${id}/remove`,{branch_id:branch,confirmation:'HAPUS'});removed();}
+  catch(e){setError(e.message);setBusy(false);}
+ }
+ return <div className="wa-message-remove">
+  {confirming?<><small>Hapus pesan ini beserta lampiran dari arsip Kamalaya?</small><div className="actions"><button type="button" disabled={busy} onClick={()=>setConfirming(false)}>Batal</button><button type="button" className="danger" disabled={busy} onClick={remove}>{busy?'Menghapus…':'Hapus pesan ini'}</button></div></>:<button type="button" className="danger" aria-label={`Remove pesan #${id}`} onClick={()=>setConfirming(true)}>Remove</button>}
+  {error && <p className="form-error" role="alert">{error}</p>}
+ </div>;
 }

@@ -8,6 +8,15 @@ const message=(content,key={})=>({key:{id:'msg',remoteJid:'628123456789@s.whatsa
 test('PN normalization never guesses a phone from LID/group/newsletter identity',()=>{
  assert.equal(phoneFromJid('08123456789:2@s.whatsapp.net'),'628123456789');assert.equal(phoneFromJid('628123456789@lid'),'');assert.equal(phoneFromJid('120363000@g.us'),'');assert.equal(phoneFromJid('123@newsletter'),'');
 });
+
+test('protocol and stub messages in both directions and wrapped history are ignored before identity lookup',async()=>{
+ for(const fromMe of [false,true])for(const source of ['live','history'])for(const content of [undefined,{}, {protocolMessage:{type:0}}, {ephemeralMessage:{message:{protocolMessage:{type:0}}}}]){
+  const value=message(content,{fromMe});value.messageStubType=2;
+  assert.equal(await normalize(value,source,()=>{throw new Error('Excluded messages must not query contacts');}),null);
+ }
+ const delivered=message({conversation:'Pesan berhasil didekripsi'});delivered.messageStubType=2;
+ assert.equal((await normalize(delivered)).body,'Pesan berhasil didekripsi');
+});
 test('text, captions, contact, location, reaction and poll payloads are retained',async()=>{
  for(const [content,body,type] of [
   [{conversation:'Halo'},'Halo','conversation'],

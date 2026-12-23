@@ -51,4 +51,19 @@ export async function verifyWhatsApp({owner,kasir,manager,client,sql,mysql,direc
   await owner('whatsapp',{branch_id:1,action:'connect',version:a.version},409);
   await owner('whatsapp',{branch_id:2,action:'logout',version:b.version});
  }else sql('UPDATE whatsapp_accounts SET qr_data=NULL,connection_status=\'paused\',desired_state=\'stopped\'');
+ assert.equal((await owner('whatsapp/messages?branch=1')).can_remove_messages,true);assert.equal((await manager('whatsapp/messages?branch=1')).can_remove_messages,false);assert.equal((await kasir('whatsapp/messages?branch=1')).can_remove_messages,false);
+ const remove={branch_id:1,confirmation:'HAPUS'};
+ await client()(`whatsapp/messages/${id}/remove`,remove,401);await manager(`whatsapp/messages/${id}/remove`,remove,403);await kasir(`whatsapp/messages/${id}/remove`,remove,403);
+ await owner(`whatsapp/messages/${id}/remove`,{...remove,confirmation:''},400);await owner(`whatsapp/messages/${id}/remove`,{...remove,branch_id:2},404);
+ assert.equal((await owner(`whatsapp/messages/${id}/remove`,remove)).removed,true);assert.equal((await owner(`whatsapp/messages/${id}/remove`,remove)).removed,true);
+ assert.equal((await owner(`whatsapp/messages?branch=1&customer=${c.id}`)).items.length,1);await owner(`whatsapp/messages/${id}/media`,undefined,404);
+ const clearStatus=await owner('whatsapp?branch=1');assert.equal(clearStatus.can_clear_history,true);
+ assert.equal((await manager('whatsapp?branch=1')).can_clear_history,false);assert.equal((await kasir('whatsapp?branch=1')).can_clear_history,false);
+ const clear={branch_id:1,version:clearStatus.account.version,confirmation:'HAPUS'};
+ await client()('whatsapp/clear-history',clear,401);await manager('whatsapp/clear-history',clear,403);await kasir('whatsapp/clear-history',clear,403);
+ await owner('whatsapp/clear-history',{...clear,confirmation:'hapus'},400);await owner('whatsapp/clear-history',{...clear,version:clear.version-1},409);
+ const cleared=await owner('whatsapp/clear-history',clear);assert.equal(cleared.deleted_messages,2);assert.equal(cleared.account.version,clear.version+1);assert.equal(cleared.account.desired_state,clearStatus.account.desired_state);
+ assert.equal((await owner('whatsapp/messages?branch=1')).items.length,0);assert.equal((await owner(`whatsapp/messages?branch=1&customer=${c.id}`)).items.length,0);
+ assert.equal((await owner('whatsapp/messages?branch=2')).items.length,2);assert.equal((await owner(`customers/${c.id}`)).customer.id,c.id);
+ await owner(`whatsapp/messages/${id}/media`,undefined,404);await owner('whatsapp/clear-history',clear,409);
 }

@@ -1,6 +1,6 @@
 # Deployment Kamalaya / PresisiOS di Ubuntu
 
-Diperbarui 16 Desember 2026 untuk rilis aplikasi [`6469de5`](https://github.com/minghadi/PresisiOS/commit/6469de5584568f6b4e747701645b12522313dfb0) atau rilis berikutnya yang memuat perubahan tersebut. Contoh memakai Ubuntu Server 24.04 LTS amd64, domain `ops.example.com`, dan direktori aplikasi `/srv/presisios`. Ganti domain, password, nama pengguna SSH, serta versi rilis sebelum menjalankan perintah. Konfigurasi Ubuntu dalam panduan ini belum diuji langsung pada server; hasil pengujian aplikasi dijelaskan terpisah di bagian 12.
+Panduan ini mencakup rilis dengan kebijakan lampiran WhatsApp serta enkripsi Integrasi API melalui `IntegrationVault.php` dan `integration-key.php`. Contoh memakai Ubuntu Server 24.04 LTS amd64, domain `ops.example.com`, dan direktori aplikasi `/srv/presisios`. Ganti domain, password, nama pengguna SSH, serta versi rilis sebelum menjalankan perintah. Konfigurasi Ubuntu dalam panduan ini belum diuji langsung pada server; hasil pengujian aplikasi dijelaskan terpisah di bagian 12.
 
 Untuk instalasi pertama, ikuti bagian 1–10. Untuk memperbarui server Ubuntu yang sudah berjalan, gunakan bagian 11. Semua perintah di bawah merupakan instruksi untuk server tujuan; pembaruan dokumen ini tidak menjalankan deployment atau mengubah database operasional.
 
@@ -20,9 +20,9 @@ Untuk kapasitas awal, 2 vCPU dan RAM 4 GB merupakan titik awal perencanaan, buka
 
 Periksa kondisi source berikut sebelum membuat rilis:
 
-- Gunakan commit rilis yang memuat WhatsApp dua arah, pengecualian grup, tampilan balon Customer dengan pesan terbaru di atas, serta `whatsapp/src/media-policy.mjs`. Rilis acuan fitur terbaru adalah `6469de5584568f6b4e747701645b12522313dfb0`. File environment, dependency, build Windows, database, dan master key tetap di luar Git.
+- Gunakan commit rilis yang memuat WhatsApp dua arah, pengecualian grup, tampilan balon Customer dengan pesan terbaru di atas, `whatsapp/src/media-policy.mjs`, `backend/src/IntegrationVault.php`, dan `backend/bin/integration-key.php`. File environment, dependency, build Windows, database, dan master key tetap di luar Git.
 - `backend/src/Kernel.php` membatasi trusted hosts ke localhost. Tambahkan domain produksi seperti pada langkah 6.
-- Penyimpanan API key **Firecrawl, Apify, dan Bright Data** melalui menu Integrasi API masih menggunakan `powershell.exe`/Windows DPAPI pada `AiService::integration()`. Untuk menyediakan pengelolaan ketiga key tersebut di Ubuntu, implementasinya perlu dipindahkan ke enkripsi yang mendukung Linux. Chat AI/Content Studio memakai `OPENAI_API_KEY` dari environment dan tidak memakai jalur DPAPI tersebut.
+- Penyimpanan API key **Firecrawl, Apify, dan Bright Data** mendukung Ubuntu melalui PHP OpenSSL AES-256-GCM dengan `INTEGRATION_ENCRYPTION_KEY`. Jalankan `backend/bin/integration-key.php --initialize` satu kali setelah dependency terpasang. Rilis harus memuat `backend/src/IntegrationVault.php`; versi sebelumnya masih memakai Windows DPAPI dan menghasilkan error enkripsi pada Linux. Chat AI/Content Studio memakai `OPENAI_API_KEY` dari environment.
 - Worker WhatsApp sudah memiliki jalur Linux: master key `master-key.bin`, direktori privat, dan permission file terbatas. Key DPAPI Windows tidak bisa langsung dipakai sebagai file key Linux. Rencana paling sederhana adalah putuskan perangkat Windows sebelum backup final, kemudian scan ulang QR di Ubuntu. Pesan bisnis yang sudah tersimpan tetap ikut backup.
 
 `start.ps1` dan `install.ps1` adalah launcher lokal Windows. Pada Ubuntu, gunakan instalasi berikut serta systemd; server Symfony dijalankan melalui PHP-FPM.
@@ -100,6 +100,8 @@ Jika repository privat, gunakan deploy key dengan akses baca. Jangan memasukkan 
 sudo -u kamalaya git -C /srv/presisios rev-parse HEAD
 sudo -u kamalaya git -C /srv/presisios merge-base --is-ancestor 6469de5584568f6b4e747701645b12522313dfb0 HEAD
 test -f /srv/presisios/whatsapp/src/media-policy.mjs
+test -f /srv/presisios/backend/src/IntegrationVault.php
+test -f /srv/presisios/backend/bin/integration-key.php
 ```
 
 Perintah `merge-base --is-ancestor` harus keluar dengan kode 0. Jika memakai rilis hasil cherry-pick dengan riwayat berbeda, tinjau kesetaraan perubahannya sebelum melanjutkan. Checkout rilis tertentu dengan `git checkout --detach <SHA_RILIS>` apabila diperlukan; jangan memilih SHA lebih lama dari fitur yang akan dipakai.
@@ -153,6 +155,7 @@ WHATSAPP_DATA_DIR='/var/lib/kamalaya/whatsapp'
 WHATSAPP_MAX_MEDIA_MB=25
 # Opsional untuk Chat AI / Content Studio:
 # OPENAI_API_KEY='ISI_API_KEY_SERVER'
+# INTEGRATION_ENCRYPTION_KEY dibuat oleh perintah integration-key.php --initialize.
 ```
 
 Gunakan hasil `openssl rand -hex 32` sebagai APP_SECRET. Domain pada FRONTEND_ORIGIN harus tepat, tanpa slash terakhir. Jangan menambahkan awalan `NEXT_PUBLIC_` pada credential database/API key.
@@ -175,6 +178,15 @@ sudo -u kamalaya php /srv/presisios/backend/bin/database-info.php --initialize
 ```
 
 `--initialize` adalah mekanisme skema aplikasi ini. Repository tidak memakai Doctrine Migrations; jangan menggantinya dengan perintah Doctrine yang tidak tersedia. Backup database dahulu sebelum inisialisasi versi baru pada database yang telah dipakai.
+
+Siapkan enkripsi untuk menu Integrasi API. Perintah ini menambahkan kunci acak ke `.env.local` dengan permission 0600, tanpa mencetak nilainya. Menjalankannya kembali mempertahankan kunci yang sudah valid:
+
+```bash
+sudo -u kamalaya php /srv/presisios/backend/bin/integration-key.php --initialize
+sudo -u kamalaya php /srv/presisios/backend/bin/integration-key.php --check
+```
+
+Cadangkan `.env.local` bersama SQL database. Kunci ini berbeda dari master key WhatsApp. Kunci integrasi lama dari Windows tetap menggunakan DPAPI; masukkan kembali key provider tersebut melalui menu Integrasi API di Ubuntu agar tersimpan dengan format portabel. Menambahkan key hanya menyimpan konfigurasi; collector Firecrawl/Apify otomatis belum diimplementasikan.
 
 ## 6. Domain Symfony, cache, dan PHP-FPM
 
@@ -419,7 +431,7 @@ sudo -u kamalaya git -C /srv/presisios merge-base --is-ancestor 6469de5584568f6b
 sudo -u kamalaya git -C /srv/presisios rev-parse origin/main
 ```
 
-Tinjau perubahan dan catat SHA target yang akan dipasang. Rilis acuan terbaru saat panduan diperbarui adalah `6469de5584568f6b4e747701645b12522313dfb0`; gunakan rilis berikutnya yang sudah ditinjau bila tersedia. Tinjau pula modifikasi lokal, terutama trusted hosts pada Kernel. Fast-forward tidak memaksa penimpaan perubahan lokal; bila Git menolak update, gabungkan penyesuaian produksi dengan rilis baru sebelum meneruskan. Jangan memakai `git reset --hard` atau `git clean -fdx` untuk menghapus hambatan karena file konfigurasi/state perlu dipertahankan.
+Tinjau perubahan dan catat SHA target yang akan dipasang. Pastikan target memuat `backend/src/IntegrationVault.php` dan `backend/bin/integration-key.php` agar sesuai dengan langkah konfigurasi enkripsi di bawah. Tinjau pula modifikasi lokal, terutama trusted hosts pada Kernel. Fast-forward tidak memaksa penimpaan perubahan lokal; bila Git menolak update, gabungkan penyesuaian produksi dengan rilis baru sebelum meneruskan. Jangan memakai `git reset --hard` atau `git clean -fdx` untuk menghapus hambatan karena file konfigurasi/state perlu dipertahankan.
 
 ### Maintenance dan backup
 
@@ -440,14 +452,18 @@ Jalankan blok berikut menggunakan Bash. Ganti `KAMALAYA_RELEASE` dengan SHA targ
 
 ```bash
 set -euo pipefail
-KAMALAYA_RELEASE=6469de5584568f6b4e747701645b12522313dfb0
+KAMALAYA_RELEASE=$(sudo -u kamalaya git -C /srv/presisios rev-parse origin/main)
 sudo -u kamalaya git -C /srv/presisios merge --ff-only "$KAMALAYA_RELEASE"
 test -f /srv/presisios/whatsapp/src/media-policy.mjs
+test -f /srv/presisios/backend/src/IntegrationVault.php
+test -f /srv/presisios/backend/bin/integration-key.php
 sudo -u kamalaya bash -c 'cd /srv/presisios/backend && composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction'
 sudo -u kamalaya bash -c 'cd /srv/presisios/backend && composer check-platform-reqs --no-dev'
 sudo -u kamalaya bash -c 'cd /srv/presisios/frontend && PATH=/usr/local/bin:/usr/bin:/bin npm ci --no-audit --no-fund'
 sudo -u kamalaya bash -c 'cd /srv/presisios/whatsapp && PATH=/usr/local/bin:/usr/bin:/bin npm ci --omit=dev --no-audit --no-fund'
 sudo -u kamalaya php /srv/presisios/backend/bin/database-info.php --initialize
+sudo -u kamalaya php /srv/presisios/backend/bin/integration-key.php --initialize
+sudo -u kamalaya php /srv/presisios/backend/bin/integration-key.php --check
 sudo -u kamalaya php /srv/presisios/backend/bin/console cache:clear --env=prod --no-debug
 sudo -u kamalaya php /srv/presisios/backend/bin/console cache:warmup --env=prod --no-debug
 sudo -u kamalaya bash -c 'cd /srv/presisios/frontend && PATH=/usr/local/bin:/usr/bin:/bin npm run build'
@@ -486,6 +502,23 @@ API harus kembali 200. Lakukan login, buka profil Customer untuk melihat urutan 
 Rilis aplikasi yang menjadi acuan telah lulus 24 tes Node untuk kebijakan media, termasuk pesan masuk/keluar, live/history, thumbnail kutipan, gambar/video sebagai dokumen, antrean lama, serta perlindungan PDF/audio. Implementasi sebelumnya juga telah diuji untuk akses role/cabang, arsip dua arah, backup auth berukuran besar, serta pemulihan 40 tabel. Rincian ada pada [panduan WhatsApp](whatsapp.md).
 
 Pemeriksaan aplikasi dilakukan pada lingkungan Windows dan database uji yang terpisah. Contoh Ubuntu, Nginx, PHP-FPM, serta systemd di dokumen ini adalah konfigurasi deployment yang harus divalidasi pada staging Ubuntu; belum ada klaim deployment langsung atau pengujian end-to-end Ubuntu. Rujukan resmi di bawah mendukung alur build/cache serta penggunaan reverse proxy dan LTS.
+
+## 13. Mengatasi “Enkripsi Windows tidak tersedia” pada Integrasi API
+
+Error ini berasal dari versi lama yang memanggil `powershell.exe` saat menyimpan key Apify/Firecrawl/Bright Data. Pasang rilis yang memuat `backend/src/IntegrationVault.php` dan `backend/bin/integration-key.php`, lalu jalankan sebagai user aplikasi:
+
+```bash
+sudo -u kamalaya bash -c 'cd /srv/presisios/backend && composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction'
+sudo -u kamalaya bash -c 'cd /srv/presisios/backend && composer check-platform-reqs --no-dev'
+sudo -u kamalaya php /srv/presisios/backend/bin/integration-key.php --initialize
+sudo -u kamalaya php /srv/presisios/backend/bin/integration-key.php --check
+sudo -u kamalaya php /srv/presisios/backend/bin/console cache:clear --env=prod --no-debug
+sudo systemctl reload php8.3-fpm
+```
+
+Lakukan update source dalam maintenance seperti bagian 11 dan sesuaikan nama user/service jika server berbeda. Perbaikan ini hanya menyentuh backend; tidak memerlukan perubahan skema database atau build Next.js. Setelah pemeriksaan sukses dan maintenance dibuka, masuk sebagai Owner dan simpan ulang key pada **Integrasi API → Apify**. Hasil yang diharapkan adalah status tersimpan dan hanya empat karakter terakhir tampil pada dashboard.
+
+Jika `--check` gagal, pesan menjelaskan apakah konfigurasi kunci belum ada, nilainya salah, atau PHP OpenSSL belum tersedia. Gunakan `php --ri openssl` untuk memeriksa extension CLI; PHP-FPM juga harus memuat extension yang sama. Nilai kunci tidak dicetak oleh perintah inisialisasi/check dan tidak dikembalikan oleh API. Pertahankan nilai `INTEGRATION_ENCRYPTION_KEY` yang sama ketika deploy/restart/restore; perubahan nilainya memerlukan pemasukan ulang credential provider. Rollback source ke versi yang hanya mendukung DPAPI tidak menambahkan dukungan membaca format portabel.
 
 ## Rujukan
 

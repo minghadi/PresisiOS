@@ -169,20 +169,15 @@ class AiService
         }
     }
 
-    private function integration(string $provider, array $p): void
+    private function integration(string $provider, #[\SensitiveParameter] array $p): void
     {
         $action = $p['action'] ?? 'save'; Database::check(in_array($action,['save','delete'],true),'Aksi tidak valid.');
         if ($action === 'delete') { $this->db->run('DELETE FROM integration_credentials WHERE provider=?',[$provider]); }
         else {
             $key = Database::text($p['key'] ?? null,4096); Database::check(strlen($key) >= 8 && !preg_match('/\s/',$key),'API key tidak valid.');
-            $pipes = [];
-            $process = proc_open(['powershell.exe','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',dirname(__DIR__).'/bin/protect.ps1'],[0 => ['pipe','r'],1 => ['pipe','w'],2 => ['pipe','w']],$pipes,null,null,['bypass_shell' => true]);
-            Database::check(is_resource($process),'Enkripsi Windows tidak tersedia.',503);
-            fwrite($pipes[0],$key); fclose($pipes[0]);
-            $encrypted = trim(stream_get_contents($pipes[1])); fclose($pipes[1]); stream_get_contents($pipes[2]); fclose($pipes[2]);
-            Database::check(proc_close($process) === 0 && $encrypted !== '','Enkripsi Windows gagal. Key tidak disimpan.',503);
+            $encrypted = (new IntegrationVault())->encrypt($provider,$key);
             $query = $this->db->prepare('INSERT INTO integration_credentials(provider,encrypted,suffix,updated_at) VALUES(?,?,?,?) ON CONFLICT(provider) DO UPDATE SET encrypted=excluded.encrypted,suffix=excluded.suffix,updated_at=excluded.updated_at');
-            $query->bindValue(1,$provider); $query->bindValue(2,base64_decode($encrypted),\PDO::PARAM_LOB); $query->bindValue(3,substr($key,-4)); $query->bindValue(4,Database::stamp()); $query->execute();
+            $query->bindValue(1,$provider); $query->bindValue(2,$encrypted,\PDO::PARAM_LOB); $query->bindValue(3,substr($key,-4)); $query->bindValue(4,Database::stamp()); $query->execute();
         }
         $this->operations->audit('Integrasi: '.$action,['provider' => $provider]);
     }

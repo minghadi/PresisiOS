@@ -2,7 +2,7 @@
 
 Kamalaya Operations — Symfony + React / Next.js.
 
-[Panduan deployment Ubuntu](docs/deployment-ubuntu.md) mencakup instalasi pertama, update server, maintenance, backup/pemulihan, dan kebijakan lampiran WhatsApp pada rilis `6469de5` atau berikutnya.
+[Panduan deployment Ubuntu](docs/deployment-ubuntu.md) mencakup instalasi pertama, update server, maintenance, backup/pemulihan, kebijakan lampiran WhatsApp, dan enkripsi Integrasi API di Ubuntu.
 
 ER diagram sebelum penambahan WhatsApp tersedia dalam [file JPG](docs/er-diagram/Kamalaya-ER-Diagram-2026-12-15.jpg), mencakup 35 tabel, 246 kolom, 54 foreign key, dan satu relasi aplikasi. [Metadata struktur](docs/er-diagram/Kamalaya-ER-Schema-2026-12-15.json) menyertakan tipe, nullability, indeks, serta relasi tanpa isi record atau kredensial koneksi. Skema saat ini memiliki 40 tabel setelah lima tabel WhatsApp ditambahkan.
 
@@ -220,7 +220,7 @@ Batas: belum ada collector tren, loop revisi otomatis, performance analytics, kn
 
 ## Integrasi API: Firecrawl, Apify, Bright Data
 
-Owner dapat membuka menu Integrasi API untuk menambah, mengganti, atau menghapus key. Key dienkripsi dengan Windows DPAPI untuk akun Windows server sebelum disimpan ke SQLite. API hanya mengembalikan empat karakter terakhir dan status tersimpan; tidak mengembalikan key lengkap. Log audit hanya mencatat penyedia/aksi. Key tidak dimasukkan ke konteks AI dan database tetap diabaikan Git.
+Owner dapat membuka menu Integrasi API untuk menambah, mengganti, atau menghapus key. Di Ubuntu/Linux, key dienkripsi melalui PHP OpenSSL AES-256-GCM sebelum disimpan pada kolom biner database. Siapkan `INTEGRATION_ENCRYPTION_KEY` satu kali memakai `php backend/bin/integration-key.php --initialize`; perintah `--check` memeriksa enkripsi tanpa menghubungi provider atau mencetak rahasia. Inisialisasi berulang mempertahankan kunci yang sudah valid. Cadangkan environment bersama database. Windows tetap mendukung credential DPAPI lama; bila kunci portabel dikonfigurasi, penyimpanan baru memakai format portabel. API hanya mengembalikan empat karakter terakhir dan status tersimpan; log audit hanya mencatat penyedia/aksi. Key tidak dimasukkan ke konteks AI dan database tetap diabaikan Git.
 
 Fitur ini menyimpan kredensial saja: belum ada uji koneksi provider, collector scraping, atau pemakaian otomatis dalam Content Studio. Menghapus key lokal tidak mencabut key di provider. Backup memuat ciphertext terikat akun Windows; pada komputer/akun Windows lain key perlu dimasukkan ulang. Server harus tetap lokal; HTTPS dan peninjauan keamanan diperlukan sebelum deployment jaringan.
 

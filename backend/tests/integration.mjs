@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
+import {randomBytes} from 'node:crypto';
 
 const backend = fileURLToPath(new URL('../', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'kamalaya-symfony-'));
@@ -21,7 +22,7 @@ if (postgres || mysql) {
   assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname) && /^\/(?:(?:kamalaya|presisios)_test_|test_presisios_)[a-z0-9_]+$/.test(parsed.pathname), 'HTTP tests only allow a dedicated test database on loopback.');
   execFileSync('php', ['-r', `require 'vendor/autoload.php'; $db=new App\\Database(false); if($db->one($db->isMySql()?"SELECT count(*) n FROM information_schema.tables WHERE table_schema=DATABASE()":"SELECT count(*) n FROM pg_tables WHERE schemaname='public'")['n']!==0) throw new RuntimeException('Test database must be empty');`], {cwd:backend,env:{...process.env,DATABASE_URL:testUrl}});
 }
-const env = { ...process.env, APP_ENV: 'test', DATABASE_URL: testUrl, DATABASE_PATH: join(dir, 'test.sqlite3'), WHATSAPP_DATA_DIR:join(dir,'whatsapp'), KAMALAYA_TEST_CLOCK: '2026-11-26T11:00:00', OPENAI_API_KEY: '', ...(uiMode ? { FRONTEND_ORIGIN: 'http://localhost:14180' } : {}) };
+const env = { ...process.env, APP_ENV: 'test', DATABASE_URL: testUrl, DATABASE_PATH: join(dir, 'test.sqlite3'), WHATSAPP_DATA_DIR:join(dir,'whatsapp'), INTEGRATION_ENCRYPTION_KEY:randomBytes(32).toString('base64'), KAMALAYA_TEST_CLOCK: '2026-11-26T11:00:00', OPENAI_API_KEY: '', ...(uiMode ? { FRONTEND_ORIGIN: 'http://localhost:14180' } : {}) };
 const port = 14182;
 const server = spawn('php', ['-S', `127.0.0.1:${port}`, '-t', 'public', 'public/index.php'], { cwd: backend, env, windowsHide: true, stdio: ['ignore','ignore','pipe'] });
 let serverLog = '';
@@ -497,6 +498,11 @@ try {
   const encryptedType = execFileSync('php', ['-r', 'require "vendor/autoload.php"; $db=new App\\Database(); echo $db->isMySql()?"blob":$db->pdo->query("SELECT ".($db->isPostgres()?"pg_typeof":"typeof")."(encrypted) FROM integration_credentials")->fetchColumn();'], { cwd:backend, env }).toString();
   assert.equal(encryptedType, postgres ? 'bytea' : 'blob');
   await owner('integrations/firecrawl', { action: 'delete' });
+  await owner('integrations/apify',{key:'test-only-apify-key-5678'});
+  const apifyConfigured=(await owner('integrations')).items.find(item=>item.provider==='apify');assert.equal(apifyConfigured.masked,'••••••••5678');assert.equal(apifyConfigured.configured,true);
+  await owner('integrations/apify',{key:'test-only-apify-replaced-6789'});
+  assert.equal((await owner('integrations')).items.find(item=>item.provider==='apify').masked,'••••••••6789');
+  await owner('integrations/apify',{action:'delete'});
   const csv = await owner('export'); assert.ok(csv.includes("'=Pelanggan test"));
   const backup = await owner('backup'); assert.ok(backup.startsWith(mysql ? '-- Kamalaya MySQL backup.' : postgres ? '-- Kamalaya PostgreSQL backup.' : 'SQLite format 3'));
   const ob = client(); await ob('login', { email: 'ob@example.test', password: 'Test-password-123' });

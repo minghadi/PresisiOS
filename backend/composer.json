@@ -7,6 +7,7 @@
     "ext-pdo_sqlite": "*",
     "ext-pdo_pgsql": "*",
     "ext-mbstring": "*",
+    "ext-openssl": "*",
     "symfony/framework-bundle": "^7.4",
     "symfony/console": "^7.4",
     "symfony/dotenv": "^7.4",

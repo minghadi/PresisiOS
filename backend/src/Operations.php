@@ -209,7 +209,10 @@ class Operations
         if ($this->can('vouchers')) $data['vouchers'] = array_map([GiftVoucher::class,'present'],$this->db->rows('SELECT v.*,u.name AS cashier FROM gift_vouchers v JOIN users u ON u.id=v.created_by WHERE v.branch_id=? AND substr(v.created_at,1,10)=? ORDER BY v.id DESC', [$bid,$day]));
         if ($this->any('cash','pos','vouchers','dashboard')) {
             $data['cash'] = $this->db->rows('SELECT c.*,u.name AS closer FROM cash c LEFT JOIN users u ON u.id=c.closer_id WHERE c.branch_id=? ORDER BY c.id DESC LIMIT 30', [$bid]);
-            foreach ($data['cash'] as &$c) $c['calculated'] = $this->cashTotal($c);
+            foreach ($data['cash'] as &$c) {
+                $c['calculated'] = $this->cashTotal($c);
+                if (!$c['closed_at'] && $this->can('cash')) $c['pending'] = $this->cashPending($bid);
+            }
             unset($c);
         }
         if ($this->can('audit')) $data['audit'] = $this->db->rows("SELECT a.*,u.name AS actor FROM audit a LEFT JOIN users u ON u.id=a.user_id WHERE (a.branch_id=? OR (a.branch_id IS NULL AND ?='owner')) AND (a.action NOT LIKE 'HRD:%' OR ?=1) ORDER BY a.id DESC LIMIT 100", [$bid,$this->user['role'],(int) $this->can('hrd')]);
@@ -717,6 +720,11 @@ class Operations
         return $c['opening'] + $this->db->one('SELECT coalesce(sum(amount),0) n FROM payments WHERE cash_id=?',[$c['id']])['n'] + $this->db->one('SELECT coalesce(sum(amount),0) n FROM gift_vouchers WHERE cash_id=?',[$c['id']])['n'] + $this->db->one('SELECT coalesce(sum(amount),0) n FROM movements WHERE cash_id=?',[$c['id']])['n'];
     }
 
+    private function cashPending(int $branch): array
+    {
+        return $this->db->one("SELECT coalesce(sum(CASE WHEN b.status='berlangsung' THEN 1 ELSE 0 END),0) active_treatments,coalesce(sum(CASE WHEN p.id IS NULL THEN 1 ELSE 0 END),0) unpaid_bookings FROM bookings b LEFT JOIN payments p ON p.booking_id=b.id WHERE b.branch_id=? AND b.status!='dibatalkan' AND (b.status='berlangsung' OR substr(b.planned,1,10)<=?)",[$branch,Database::now()->format('Y-m-d')]);
+    }
+
     private function cash(array $p): void
     {
         $this->allow('cash'); $bid = $this->branch($p['branch_id'] ?? null); $action = $p['action'] ?? '';
@@ -729,10 +737,12 @@ class Operations
         } elseif ($action === 'close') {
             Database::check((bool) $c,'Tidak ada sesi kas terbuka.');
             Database::check($this->user['role'] === 'owner' || $this->user['id'] === $c['closer_id'],'Hanya kasir penutup atau owner dapat menutup kas.',403);
-            Database::check(!$this->db->one("SELECT b.id FROM bookings b LEFT JOIN payments p ON p.booking_id=b.id WHERE b.branch_id=? AND substr(b.planned,1,10)<=? AND b.status!='dibatalkan' AND (p.id IS NULL OR b.status='berlangsung')",[$bid,$c['day']]),'Selesaikan treatment aktif dan pembayaran tertunda sebelum tutup kas.',409);
+            $pending = $this->cashPending($bid);
+            Database::check(($pending['active_treatments']===0 && $pending['unpaid_bookings']===0) || ($p['confirm_pending'] ?? false)===true,'Masih ada treatment aktif atau tagihan belum dibayar. Konfirmasikan bahwa Anda yakin menutup sesi kas dengan meninggalkannya.',409);
             $expected = $this->cashTotal($c); $actual = Database::integer($p['actual'] ?? null);
             $reason = $actual !== $expected ? Database::text($p['reason'] ?? null) : substr((string) ($p['reason'] ?? ''),0,160);
             $this->db->run('UPDATE cash SET closed_at=?,actual=?,expected=?,reason=?,closer_id=? WHERE id=?',[Database::stamp(),$actual,$expected,$reason,$this->user['id'],$c['id']]);
+            $p['cash_id']=$c['id']; $p['pending']=$pending;
         } elseif ($action === 'movement') {
             $this->allow('cash_movements'); Database::check((bool) $c,'Buka sesi kas terlebih dahulu.');
             $amount = Database::integer($p['amount'] ?? null,-1000000000); Database::check($amount !== 0,'Nominal tidak boleh nol.');

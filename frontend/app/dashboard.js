@@ -514,7 +514,7 @@ export default function Dashboard() {
       );
     if (action === "pay")
       setModal({ title:"Catat pembayaran", content:<ReservationPayment booking={booking} api={api} addons={data.addons || []}
-        cashOpen={Boolean(currentCash && currentCash.day === data.clock.slice(0,10))}
+        cashOpen={Boolean(currentCash && currentCash.day === data.clock.slice(0,10))} paymentDay={data.clock.slice(0,10)}
         cancel={() => setModal(null)}
         onBusy={(pending) => setModal((value) => value?.title === "Catat pembayaran" ? {...value,pending} : value)}
         saved={() => {setModal(null); setRefresh((value) => value+1); setNotice("Pembayaran dan diskon tersimpan dalam riwayat aktivitas.");}}/> });
@@ -778,6 +778,7 @@ export default function Dashboard() {
                   <small>
                     {b.service_name} · {b.duration} menit
                   </small>
+                  {cashier && b.paid == null && b.planned.slice(0,10)<data.clock.slice(0,10) && <small>Tagihan hari sebelumnya</small>}
                 </td>
                 <td>
                   {time(b.planned)}
@@ -1224,8 +1225,10 @@ export default function Dashboard() {
                             ...p,
                             action: "close",
                             branch_id: branch,
+                            confirm_pending: true,
                           }),
-                        `Tunai diharapkan ${rupiah(currentCash.calculated)}. Penjelasan wajib jika ada selisih.`,
+                        `${currentCash.pending?.active_treatments || currentCash.pending?.unpaid_bookings ? `Masih ada ${currentCash.pending.active_treatments} treatment aktif dan ${currentCash.pending.unpaid_bookings} tagihan belum dibayar. Apakah Anda yakin menutup sesi kas dengan meninggalkannya? Pembayaran dapat diterima pada sesi kas berikutnya. ` : "Apakah Anda yakin menutup sesi kas? "}Tunai diharapkan ${rupiah(currentCash.calculated)}. Penjelasan wajib jika ada selisih.`,
+                        "Ya, tutup sesi kas",
                       )
                     }
                   >

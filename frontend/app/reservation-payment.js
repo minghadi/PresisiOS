@@ -6,7 +6,7 @@ import {addonTotal,addonSelection} from "./addons.mjs";
 
 const money = (value) => new Intl.NumberFormat("id-ID", { style:"currency", currency:"IDR", maximumFractionDigits:0 }).format(value || 0);
 
-export default function ReservationPayment({ booking, api, addons=[], cashOpen, saved, cancel, onBusy }) {
+export default function ReservationPayment({ booking, api, addons=[], cashOpen, paymentDay, saved, cancel, onBusy }) {
   const [selectedAddons,setSelectedAddons]=useState(booking.addons || []);
   const basePrice=booking.base_price ?? booking.price;
   const subtotal=basePrice+addonTotal(selectedAddons);
@@ -39,6 +39,7 @@ export default function ReservationPayment({ booking, api, addons=[], cashOpen, 
   }
   return <form className="form-stack" onSubmit={submit}>
     <div className="payment-customer"><strong>{booking.customer}</strong><small>{booking.service_name} · {booking.duration} menit · Transaksi #{booking.id}</small></div>
+    {paymentDay && booking.planned.slice(0,10)<paymentDay && <p className="hint">Reservasi tanggal {booking.planned.slice(0,10)}. Pembayaran dicatat pada sesi kas hari ini, {paymentDay}.</p>}
     <div className="summary-row"><span>Harga treatment utama</span><strong>{money(basePrice)}</strong></div>
     <AddOnPicker items={addons} value={selectedAddons} onChange={changeAddons} saved={booking.addons || []} disabled={busy}/>
     <div className="summary-row"><span>Subtotal</span><strong>{money(subtotal)}</strong></div>

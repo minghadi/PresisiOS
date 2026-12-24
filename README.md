@@ -154,7 +154,7 @@ Pada menu **Reservasi**, tarik slot kosong ke atas atau ke bawah dalam satu kolo
 - Reservasi lewat toleransi tidak bisa langsung dimulai. Kebijakan no-show/reschedule/koreksi keuangan belum diotomatisasi.
 - Non-tunai diperiksa manual oleh kasir dengan referensi bukti. Tidak terhubung bank/payment gateway.
 - Owner dapat mencatat treatment selesai lebih awal dengan alasan.
-- Kasir penutup dipilih saat buka kas. Treatment berlangsung dan tagihan hari ini/sebelumnya harus selesai sebelum tutup. Mutasi kas mengikuti akses Kelola pada Kas & pembayaran dan Penyesuaian kas.
+- Kasir penutup dipilih saat buka kas. Sesi dapat ditutup meskipun masih ada treatment aktif atau tagihan belum dibayar, setelah pengguna mengonfirmasi penutupan; jumlah yang tersisa dan konfirmasi dicatat pada audit. Pembukaan sesi berikutnya tidak mensyaratkan penyelesaian treatment/tagihan lama. POS tetap menampilkan tagihan reservasi hari sebelumnya; pembayaran masuk ke tanggal pembayaran dan, untuk tunai, sesi kas hari ini. Alasan selisih uang fisik tetap wajib. Mutasi kas mengikuti akses Kelola pada Kas & pembayaran dan Penyesuaian kas.
 
 ## Add On jasa
 

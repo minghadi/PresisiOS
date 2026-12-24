@@ -41,6 +41,7 @@ final class MySqlTransfer
         $target->ensureVoucherExpiry();
         $target->ensureBranchCatalog();
         $target->ensureWhatsApp();
+        $target->ensureAddOns();
         $target->begin();
         try {
             self::assertEmpty($target);
@@ -50,7 +51,7 @@ final class MySqlTransfer
                 $columns = $source->query('PRAGMA table_info("'.$table.'")')->fetchAll();
                 $names = array_column($columns, 'name');
                 $targetNames = self::columns($target->pdo, $table);
-                $optional = match ($table) { 'bookings'=>['wash_at'], 'gift_vouchers'=>['expires_on'], 'branches'=>['logo_data','version','deleted_at'], 'whatsapp_messages'=>['direction','deleted_at'], 'whatsapp_accounts'=>['messages_cleared_at'], default=>[] };
+                $optional = match ($table) { 'bookings'=>['wash_at','base_price','addons','addons_version'], 'gift_vouchers'=>['expires_on'], 'branches'=>['logo_data','version','deleted_at'], 'whatsapp_messages'=>['direction','deleted_at'], 'whatsapp_accounts'=>['messages_cleared_at'], default=>[] };
                 if (array_diff($names, $targetNames) || array_diff($targetNames, $names, $optional)) throw new \RuntimeException('Kolom sumber/tujuan berbeda pada tabel '.$table.'.');
                 $list = implode(',', array_map(fn($name) => '"'.$name.'"', $names));
                 $insert = $target->pdo->prepare('INSERT INTO "'.$table.'"('.$list.') VALUES('.implode(',', array_fill(0, count($names), '?')).')');
@@ -82,6 +83,9 @@ final class MySqlTransfer
             }
             if ($table === 'bookings' && !in_array('wash_at',array_column($columns,'name'),true)
                 && (int)$target->query('SELECT count(*) FROM bookings WHERE wash_at IS NOT NULL')->fetchColumn() !== 0) throw new \RuntimeException('Sumber lama tidak memiliki data Cuci yang ada di tujuan.');
+            if ($table === 'bookings' && ((!in_array('addons',array_column($columns,'name'),true) && (int)$target->query("SELECT count(*) FROM bookings WHERE addons<>'[]'")->fetchColumn()!==0)
+                || (!in_array('base_price',array_column($columns,'name'),true) && (int)$target->query('SELECT count(*) FROM bookings WHERE base_price IS NOT NULL')->fetchColumn()!==0)
+                || (!in_array('addons_version',array_column($columns,'name'),true) && (int)$target->query('SELECT count(*) FROM bookings WHERE addons_version<>1')->fetchColumn()!==0))) throw new \RuntimeException('Sumber lama tidak memiliki rincian Add On yang ada di tujuan.');
             if ($table === 'gift_vouchers' && !in_array('expires_on',array_column($columns,'name'),true)
                 && (int)$target->query('SELECT count(*) FROM gift_vouchers WHERE expires_on IS NOT NULL')->fetchColumn() !== 0) throw new \RuntimeException('Sumber lama tidak memiliki masa berlaku voucher yang ada di tujuan.');
             if ($table === 'whatsapp_messages' && !in_array('direction',array_column($columns,'name'),true)

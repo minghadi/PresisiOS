@@ -156,6 +156,14 @@ Pada menu **Reservasi**, tarik slot kosong ke atas atau ke bawah dalam satu kolo
 - Owner dapat mencatat treatment selesai lebih awal dengan alasan.
 - Kasir penutup dipilih saat buka kas. Treatment berlangsung dan tagihan hari ini/sebelumnya harus selesai sebelum tutup. Mutasi kas mengikuti akses Kelola pada Kas & pembayaran dan Penyesuaian kas.
 
+## Add On jasa
+
+Pada **Produk / Jasa**, pilih jenis **Jasa** lalu **Durasi jasa → Add On — tanpa durasi**. Tarif dan status aktif mengikuti cabang yang dipilih. Add On ditambahkan pada treatment utama saat membuat reservasi atau melalui **Catat pembayaran**, dengan jumlah masing-masing 1–99. Add On mengikuti terapis reservasi dan tidak menambah durasi treatment, buffer, atau alokasi jadwal; Add On tidak dapat dibuat sebagai reservasi tersendiri.
+
+Harga/nama Add On disimpan sebagai rincian transaksi. Perubahan harga katalog berikutnya mempertahankan harga yang sudah tersimpan pada reservasi; item baru memakai tarif cabang saat ditambahkan. Add On dapat ditambah, diubah jumlahnya, atau dilepas sebelum pembayaran. Transaksi lunas tidak dapat diubah. Total pembayaran adalah harga treatment utama + total Add On − diskon. Dasar komisi terapis mencakup pembayaran bersih beserta Add On, tanpa menambah jumlah treatment. Rincian tersedia pada detail reservasi, struk, riwayat Customer, StaffComm, serta CSV. Perubahan Add On tercatat dalam Riwayat aktivitas.
+
+Migrasi otomatis memperluas durasi jasa agar menerima `0` untuk Add On dan menambah `bookings.base_price`, `bookings.addons` (snapshot JSON), serta `bookings.addons_version`. `bookings.price` tetap menjadi subtotal keseluruhan sebelum diskon, sehingga laporan dan kas memakai total yang sama. Reservasi lama mendapat rincian Add On kosong tanpa perubahan nilai atau jadwal. Jalankan `backend/bin/database-info.php --initialize` dalam maintenance setelah backup saat update production.
+
 ## Data dan backup
 
 Menu **Customer** tersedia untuk Owner, Manager, dan Kasir, mengikuti akses cabang. Pencarian mendukung nama dan nomor telepon, termasuk format `08…`/`+62…`. Profil menampilkan seluruh treatment/reservasi, harga, diskon, tagihan, pembayaran, dan terapis. Catatan khusus profil dan catatan per kunjungan memiliki log permanen: isi sebelum/sesudah, ID dan nama staff saat mengubah, waktu WIB, serta nomor revisi. Edit dari tab lama ditolak bila revisinya sudah berubah; catatan kosong dapat disimpan untuk menghapus isi dengan tetap menyimpan jejaknya. Isi catatan tidak dimasukkan ke audit umum atau snapshot Chat AI.

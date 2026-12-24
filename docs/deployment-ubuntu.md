@@ -179,6 +179,8 @@ sudo -u kamalaya php /srv/presisios/backend/bin/database-info.php --initialize
 
 `--initialize` adalah mekanisme skema aplikasi ini. Repository tidak memakai Doctrine Migrations; jangan menggantinya dengan perintah Doctrine yang tidak tersedia. Backup database dahulu sebelum inisialisasi versi baru pada database yang telah dipakai.
 
+Rilis Add On memerlukan inisialisasi ini untuk memperluas durasi jasa dan menambah snapshot Add On pada reservasi. Migrasi mempertahankan ID jasa, harga transaksi, serta jadwal lama; reservasi lama mendapat daftar Add On kosong. Pengujian migrasi mencakup SQLite dan MariaDB 10.11, termasuk perbedaan CHECK pada definisi kolom MariaDB. Build ulang Next.js diperlukan agar pilihan Add On tampil pada katalog, reservasi, dan pembayaran. Backup/restore dan transfer menyertakan rincian Add On.
+
 Siapkan enkripsi untuk menu Integrasi API. Perintah ini menambahkan kunci acak ke `.env.local` dengan permission 0600, tanpa mencetak nilainya. Menjalankannya kembali mempertahankan kunci yang sudah valid:
 
 ```bash

@@ -24,6 +24,7 @@ class Database
             $this->ensureBranchCatalog();
             $this->ensureBranchDeletion();
             $this->ensureWhatsApp();
+            $this->ensureAddOns();
             return;
         }
         if ($this->isPostgres()) {
@@ -34,6 +35,7 @@ class Database
             $this->ensureBranchCatalog();
             $this->ensureBranchDeletion();
             $this->ensureWhatsApp();
+            $this->ensureAddOns();
             return;
         }
         $this->pdo->exec(file_get_contents(dirname(__DIR__).'/schema.sql'));
@@ -49,7 +51,10 @@ class Database
         $this->ensureVoucherExpiry();
         $this->ensureBranchDeletion();
         $this->ensureWhatsApp();
+        $this->ensureAddOns();
     }
+
+    public function ensureAddOns(): void { AddOnMigration::ensure($this); }
 
     public function isPostgres(): bool
     {

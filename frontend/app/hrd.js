@@ -453,7 +453,7 @@ export default function Hrd({ api, branch, today, openSettings, can }) {
                           #{t.id} · {t.customer}
                         </td>
                         <td>{dateLabel(t.actual_end.slice(0, 10))}</td>
-                        <td>{t.service_name}</td>
+                        <td>{t.service_name}{t.addons?.map(line=><small key={line.service_id}>Add On · {line.name} × {line.quantity}</small>)}</td>
                         <td>{money(t.amount)}</td>
                         <td>{percent(t.commission_basis_points)}</td>
                         <td>{money(t.commission)}</td>

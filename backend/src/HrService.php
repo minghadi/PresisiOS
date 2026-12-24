@@ -108,7 +108,8 @@ class HrService
         Database::check($filter === '' || (bool) $selected, 'Terapis tidak ditemukan di cabang ini.', 404);
         $rates = $this->rates($branch);
         $until = Operations::date($to.'T00:00')->modify('+1 day')->format('Y-m-d\TH:i:s');
-        $bookings = $this->db->rows("SELECT b.id,b.therapist_id,b.service_name,b.duration,b.customer,b.actual_end,p.amount FROM bookings b JOIN payments p ON p.booking_id=b.id WHERE b.branch_id=? AND b.status='selesai' AND b.actual_end>=? AND b.actual_end<? ORDER BY b.actual_end,b.id", [$branch,$from.'T00:00:00',$until]);
+        $bookings = $this->db->rows("SELECT b.id,b.therapist_id,b.service_name,b.duration,b.customer,b.actual_end,b.price,b.base_price,b.addons,b.addons_version,p.amount FROM bookings b JOIN payments p ON p.booking_id=b.id WHERE b.branch_id=? AND b.status='selesai' AND b.actual_end>=? AND b.actual_end<? ORDER BY b.actual_end,b.id", [$branch,$from.'T00:00:00',$until]);
+        $bookings=array_map([AddOnService::class,'present'],$bookings);
         $attendance = $this->db->rows('SELECT a.user_id,a.day FROM attendance a JOIN users u ON u.id=a.user_id WHERE u.branch_id=? AND a.day BETWEEN ? AND ? ORDER BY a.day', [$branch,$from,$to]);
         $violations = $this->db->rows('SELECT v.*,u.name AS employee_name,u.role AS employee_role,c.name AS created_by_name FROM hrd_violations v JOIN users u ON u.id=v.employee_id JOIN users c ON c.id=v.created_by WHERE v.branch_id=? AND v.occurred_on BETWEEN ? AND ? ORDER BY v.occurred_on DESC,v.id DESC', [$branch,$from,$to]);
         $summaries = [];

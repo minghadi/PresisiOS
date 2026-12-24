@@ -59,6 +59,8 @@ INSERT INTO inventory_items(id,branch_id,name,unit) VALUES(201,7,'Minyak 日本'
 INSERT INTO inventory_movements(id,request_key,payload_hash,branch_id,item_id,direction,quantity_milli,day,pic_id,pic_name,item_name,unit,note,created_by,created_at) VALUES(202,'fixture-stock','fixture-hash',7,201,'in',1250,'2026-12-13',43,'Kasir fixture','Minyak 日本','liter','Fixture',41,'2026-12-13T12:05:00');");
 require __DIR__.'/whatsapp-fixture.php';
 $waFixture=seedWhatsAppFixture($pdo);
+$pdo->exec("INSERT INTO services(id,name,duration,price) VALUES(72,'Add On 日本',0,15000)");
+$pdo->prepare('UPDATE bookings SET base_price=100000,addons=?,addons_version=2 WHERE id=101')->execute([json_encode([['service_id'=>72,'name'=>'Add On 日本','unit_price'=>15000,'quantity'=>2]],JSON_UNESCAPED_UNICODE)]);
 PostgresTransfer::snapshot($sourcePath, $root.'/snapshot.sqlite3');
 $snapshot = PostgresTransfer::sqlite($root.'/snapshot.sqlite3');
 $_ENV['DATABASE_URL'] = $url;
@@ -87,6 +89,8 @@ check($target->one('SELECT expires_on FROM gift_vouchers WHERE id=90')['expires_
 check($target->one('SELECT direction,sender_phone,recipient_phone FROM whatsapp_messages WHERE id=303') === ['direction'=>'outgoing','sender_phone'=>'628999999999','recipient_phone'=>'628120000'],'Outgoing direction and both phone identities survive transfer.');
 check($target->one('SELECT messages_cleared_at FROM whatsapp_accounts WHERE id=301')['messages_cleared_at']==='2026-12-14T00:00:00','Cleared archive boundary survives transfer and complete-column backup comparison.');
 check($target->one('SELECT deleted_at,body FROM whatsapp_messages WHERE id=304')===['deleted_at'=>'2026-12-15T11:03:00','body'=>''],'Removed message marker and erased content survive transfer and backup comparison.');
+check($target->one('SELECT duration FROM services WHERE id=72')['duration']===0 && $target->one('SELECT base_price,addons_version FROM bookings WHERE id=101')===['base_price'=>100000,'addons_version'=>2],'Add On service and transaction base price survive transfer.');
+check(App\AddOnService::lines($target->one('SELECT addons FROM bookings WHERE id=101'))===[['service_id'=>72,'name'=>'Add On 日本','unit_price'=>15000,'quantity'=>2]],'Add On item names, unit prices and quantities survive backup comparison.');
 foreach ([null,101] as $id) check($target->one('SELECT count(*) n FROM customer_note_changes WHERE booking_id IS NOT DISTINCT FROM ?', [$id])['n'] === 1, 'Null-safe note selector.');
 check($target->one('SELECT sum(amount) n FROM payments')['n'] === 120000, 'Aggregate money retains JSON integer type.');
 try { MySqlTransfer::copy($target, $root.'/snapshot.sqlite3'); throw new LogicException('Nonempty import unexpectedly allowed.'); }
@@ -138,12 +142,16 @@ try {
     check(MySqlTransfer::compare($snapshot, $restored) === $report, 'Restored SQL backup preserves all columns, binary credentials and Unicode.');
     $restored = null;
     PostgresTransfer::snapshot($sourcePath,$root.'/incoming-only.sqlite3');
-    $incomingSource=new PDO('sqlite:'.$root.'/incoming-only.sqlite3');$incomingSource->exec('DELETE FROM whatsapp_messages WHERE id IN (303,304)');$incomingSource->exec('ALTER TABLE whatsapp_messages DROP COLUMN direction');$incomingSource->exec('ALTER TABLE whatsapp_messages DROP COLUMN deleted_at');$incomingSource->exec('ALTER TABLE whatsapp_accounts DROP COLUMN messages_cleared_at');$incomingSource=null;
+    $incomingSource=new PDO('sqlite:'.$root.'/incoming-only.sqlite3');$incomingSource->exec('DELETE FROM whatsapp_messages WHERE id IN (303,304)');$incomingSource->exec('ALTER TABLE whatsapp_messages DROP COLUMN direction');$incomingSource->exec('ALTER TABLE whatsapp_messages DROP COLUMN deleted_at');$incomingSource->exec('ALTER TABLE whatsapp_accounts DROP COLUMN messages_cleared_at');
+    foreach(['base_price','addons','addons_version'] as $column)$incomingSource->exec('ALTER TABLE bookings DROP COLUMN '.$column);$incomingSource=null;
+    try{MySqlTransfer::compare(PostgresTransfer::sqlite($root.'/incoming-only.sqlite3'),$target->pdo);throw new LogicException('Legacy source accepted missing Add On snapshots');}
+    catch(RuntimeException $error){check(str_contains($error->getMessage(),'Add On'),'Legacy comparison refuses missing Add On snapshots.');}
     $_ENV['DATABASE_URL']=preg_replace('~/'.preg_quote($databaseName,'~').'(?=\\?|$)~','/'.$databaseName.'_incoming',$url);
     $incomingTarget=new Database(false);MySqlTransfer::copy($incomingTarget,$root.'/incoming-only.sqlite3');
     check($incomingTarget->one("SELECT direction FROM whatsapp_messages WHERE id=302")['direction']==='incoming','Legacy WhatsApp source defaults to incoming without rewriting its fields.');
     check($incomingTarget->one('SELECT messages_cleared_at FROM whatsapp_accounts WHERE id=301')['messages_cleared_at']===null,'Legacy WhatsApp source has no archive boundary.');
     check($incomingTarget->one('SELECT deleted_at FROM whatsapp_messages WHERE id=302')['deleted_at']===null,'Legacy WhatsApp messages default to visible.');
+    check($incomingTarget->one('SELECT base_price,addons,addons_version FROM bookings WHERE id=101')===['base_price'=>null,'addons'=>'[]','addons_version'=>1],'Older backups without Add On fields gain empty defaults.');
     $incomingTarget->pdo->exec('ALTER TABLE whatsapp_messages DROP COLUMN deleted_at');$incomingTarget->ensureWhatsApp();
     check($incomingTarget->one('SELECT deleted_at,body FROM whatsapp_messages WHERE id=302')===['deleted_at'=>null,'body'=>'Tanya reservasi 日本'],'Existing messages gain removal marker without losing content.');
     $incomingTarget->pdo->exec('ALTER TABLE whatsapp_accounts DROP COLUMN messages_cleared_at');$incomingTarget->ensureWhatsApp();

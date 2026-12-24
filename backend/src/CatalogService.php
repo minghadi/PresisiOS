@@ -64,8 +64,8 @@ class CatalogService
             $price = Database::integer($p['price'] ?? null,1);
             Database::check(is_bool($p['active'] ?? null),'Status item tidak valid.');
             $active = (int)$p['active'];
-            $duration = $kind === 'service' ? Database::integer($p['duration'] ?? null,30,120) : null;
-            Database::check($kind !== 'service' || in_array($duration,[30,60,90,120],true),'Durasi jasa harus 30, 60, 90, atau 120 menit.');
+            $duration = $kind === 'service' ? Database::integer($p['duration'] ?? null,0,120) : null;
+            Database::check($kind !== 'service' || in_array($duration,[0,30,60,90,120],true),'Pilih Add On atau durasi jasa 30, 60, 90, atau 120 menit.');
             Database::check($kind !== 'product' || empty($p['therapist_id']) && empty($p['service_ids']),'Produk tidak dapat diassign ke terapis.');
             $duplicate = $this->db->one("SELECT * FROM $table WHERE lower(name)=lower(?) AND id!=?".($kind === 'service' ? ' AND duration=?' : ''),[$name,$base['id'] ?? 0,...($kind === 'service' ? [$duration] : [])]);
             if ($action === 'create') {
@@ -83,6 +83,13 @@ class CatalogService
                 $metadataChanged = $name !== $base['name'] || ($kind === 'service' && $duration !== $base['duration']);
                 if ($metadataChanged) {
                     $this->operations->roles('owner');
+                    if($kind==='service' && (($duration===0)!==($base['duration']===0))){
+                        Database::check(!$this->db->one("SELECT id FROM bookings WHERE service_id=? AND status IN ('menunggu','berlangsung') LIMIT 1",[$id]),'Selesaikan reservasi aktif sebelum mengubah jenis treatment menjadi Add On.',409);
+                        if($duration===0){
+                            $this->db->run('UPDATE users SET skills_version=skills_version+1 WHERE id IN (SELECT user_id FROM therapist_services WHERE service_id=?)',[$id]);
+                            $this->db->run('DELETE FROM therapist_services WHERE service_id=?',[$id]);
+                        }
+                    }
                     if ($kind === 'service') $this->db->run('UPDATE services SET name=?,duration=?,version=version+1 WHERE id=?',[$name,$duration,$id]);
                     else $this->db->run('UPDATE products SET name=?,version=version+1 WHERE id=?',[$name,$id]);
                 }

@@ -140,7 +140,7 @@ export default function Catalog({ api, branch, branchName, owner, editable, open
                       <strong>{item.name}</strong>
                       <small>
                         {item.kind === "service"
-                          ? "Dapat diassign ke terapis"
+                          ? item.duration===0 ? "Tambahan tanpa waktu treatment" : "Dapat diassign ke terapis"
                           : "Tanpa assignment terapis"}
                       </small>
                     </td>
@@ -151,7 +151,7 @@ export default function Catalog({ api, branch, branchName, owner, editable, open
                         {item.kind === "service" ? "Jasa" : "Produk"}
                       </span>
                     </td>
-                    <td>{item.duration ? `${item.duration} menit` : "—"}</td>
+                    <td>{item.kind==="service" && item.duration===0?"Add On":item.duration ? `${item.duration} menit` : "—"}</td>
                     <td className="num">
                       {item.price == null ? "Belum diatur" : money(item.price)}
                     </td>
@@ -247,7 +247,8 @@ function CatalogForm({ item, branch, branchName, owner, api, saved, cancel }) {
       {kind === "service" && (
         <label>
           Durasi jasa
-          <select name="duration" defaultValue={item?.duration || 60} disabled={Boolean(item) && !owner}>
+          <select name="duration" defaultValue={item?.duration ?? 60} disabled={Boolean(item) && !owner}>
+            <option value={0}>Add On — tanpa durasi</option>
             {[30, 60, 90, 120].map((value) => (
               <option key={value} value={value}>
                 {value} menit
@@ -281,7 +282,7 @@ function CatalogForm({ item, branch, branchName, owner, api, saved, cancel }) {
       </p>
       <p className="hint">
         {kind === "service"
-          ? "Atur terapis yang mengerjakan jasa ini melalui Jadwal & tim → Assignment jasa terapis."
+          ? "Treatment berdurasi diatur melalui Jadwal & tim → Assignment jasa terapis. Add On mengikuti terapis reservasi tanpa menambah durasi."
           : "Produk tidak membutuhkan durasi atau assignment terapis."}
       </p>
       {error && (

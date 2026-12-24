@@ -1,16 +1,26 @@
 "use client";
 
 import { useState } from "react";
+import AddOnPicker from "./addon-picker";
+import {addonTotal,addonSelection} from "./addons.mjs";
 
 const money = (value) => new Intl.NumberFormat("id-ID", { style:"currency", currency:"IDR", maximumFractionDigits:0 }).format(value || 0);
 
-export default function ReservationPayment({ booking, api, cashOpen, saved, cancel, onBusy }) {
+export default function ReservationPayment({ booking, api, addons=[], cashOpen, saved, cancel, onBusy }) {
+  const [selectedAddons,setSelectedAddons]=useState(booking.addons || []);
+  const basePrice=booking.base_price ?? booking.price;
+  const subtotal=basePrice+addonTotal(selectedAddons);
   const [discount, setDiscount] = useState(String(booking.discount || 0));
   const [method, setMethod] = useState("tunai");
   const [tendered, setTendered] = useState(String(booking.price - booking.discount));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const total = Math.max(0, booking.price - Number(discount));
+  const total = Math.max(0, subtotal - Number(discount));
+  function changeAddons(next){
+    const nextTotal=Math.max(0,basePrice+addonTotal(next)-Number(discount));
+    if(Number(tendered)===total)setTendered(String(nextTotal));
+    setSelectedAddons(next);
+  }
   async function submit(event) {
     event.preventDefault();
     if (busy) return;
@@ -19,6 +29,7 @@ export default function ReservationPayment({ booking, api, cashOpen, saved, canc
     try {
       await api(`bookings/${booking.id}/pay`, {
         discount: Number(discount), original_discount: booking.discount,
+        addons:addonSelection(selectedAddons),original_addons_version:booking.addons_version,
         method, tendered: method === "tunai" ? Number(tendered) : total,
         reference: form.get("reference") || "", verified: form.get("verified") === "on",
       });
@@ -28,12 +39,14 @@ export default function ReservationPayment({ booking, api, cashOpen, saved, canc
   }
   return <form className="form-stack" onSubmit={submit}>
     <div className="payment-customer"><strong>{booking.customer}</strong><small>{booking.service_name} · {booking.duration} menit · Transaksi #{booking.id}</small></div>
-    <div className="summary-row"><span>Harga layanan</span><strong>{money(booking.price)}</strong></div>
+    <div className="summary-row"><span>Harga treatment utama</span><strong>{money(basePrice)}</strong></div>
+    <AddOnPicker items={addons} value={selectedAddons} onChange={changeAddons} saved={booking.addons || []} disabled={busy}/>
+    <div className="summary-row"><span>Subtotal</span><strong>{money(subtotal)}</strong></div>
     <label>Diskon (Rp)
-      <input name="discount" type="number" min="0" max={booking.price} step="1" required value={discount}
+      <input name="discount" type="number" min="0" max={subtotal} step="1" required value={discount}
         onChange={(event) => {
           const next = event.target.value;
-          if (Number(tendered) === total) setTendered(String(Math.max(0, booking.price - Number(next))));
+          if (Number(tendered) === total) setTendered(String(Math.max(0, subtotal - Number(next))));
           setDiscount(next);
         }} />
       <small>Masukkan nominal rupiah. Diskon langsung diterapkan saat pembayaran disimpan.</small>

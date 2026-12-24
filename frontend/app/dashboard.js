@@ -6,6 +6,8 @@ import TherapistSchedule from "./therapist-schedule";
 import Hrd, { HrdSettings } from "./hrd";
 import Customers, { CustomerPicker } from "./customers";
 import CustomerPhoneInput from "./customer-phone-input";
+import AddOnPicker from "./addon-picker";
+import {addonTotal,addonSelection} from "./addons.mjs";
 import UserForm from "./user-form";
 import AccessSettings from "./access-settings";
 import Catalog from "./catalog";
@@ -511,7 +513,7 @@ export default function Dashboard() {
           : "Alokasi jadwal akan dilepaskan.",
       );
     if (action === "pay")
-      setModal({ title:"Catat pembayaran", content:<ReservationPayment booking={booking} api={api}
+      setModal({ title:"Catat pembayaran", content:<ReservationPayment booking={booking} api={api} addons={data.addons || []}
         cashOpen={Boolean(currentCash && currentCash.day === data.clock.slice(0,10))}
         cancel={() => setModal(null)}
         onBusy={(pending) => setModal((value) => value?.title === "Catat pembayaran" ? {...value,pending} : value)}
@@ -534,6 +536,7 @@ export default function Dashboard() {
           <strong className="summary-total">
             {rupiah(b.price - b.discount)}
           </strong>
+          {b.addons?.length>0 && <div className="form-stack"><div className="summary-row"><span>Treatment utama</span><strong>{rupiah(b.base_price)}</strong></div>{b.addons.map(line=><div className="summary-row" key={line.service_id}><span>Add On · {line.name} × {line.quantity}</span><strong>{rupiah(line.unit_price*line.quantity)}</strong></div>)}</div>}
           <Badge>{b.paid != null ? "lunas" : "Belum dibayar"}</Badge>
           <BookingTimes booking={b} clock={data.clock} api={api}
             editable={can("reservations",2) && can("reservation_times",2)} canAct={can("reservations",2)}
@@ -583,8 +586,9 @@ export default function Dashboard() {
             </p>
             <div className="summary-row">
               <span>Harga</span>
-              <span>{rupiah(b.price)}</span>
+              <span>{rupiah(b.base_price ?? b.price)}</span>
             </div>
+            {b.addons?.map(line=><div className="summary-row" key={line.service_id}><span>Add On · {line.name} × {line.quantity}</span><span>{rupiah(line.unit_price*line.quantity)}</span></div>)}
             <div className="summary-row">
               <span>Diskon</span>
               <span>{rupiah(b.discount)}</span>
@@ -2024,6 +2028,7 @@ function Auth({ auth, api, entered }) {
 }
 
 function Pos({ data, day, branch, api, saved, initial = null, cancel }) {
+  const [addons,setAddons]=useState([]);
   const [customer, setCustomer] = useState(null);
   const [customerName, setCustomerName] = useState("");
   const [phone, setPhone] = useState("");
@@ -2084,6 +2089,7 @@ function Pos({ data, day, branch, api, saved, initial = null, cancel }) {
     try {
       await api("bookings", {
         ...p,
+        addons:addonSelection(addons),
         customer_id: customer?.id || null,
         branch_id: branch,
         service_id: service.id,
@@ -2255,10 +2261,12 @@ function Pos({ data, day, branch, api, saved, initial = null, cancel }) {
         <div className="form-stack">
           <h2>{name}</h2>
           <p>{duration} menit</p>
+          <AddOnPicker items={data.addons || []} value={addons} onChange={setAddons} disabled={busy}/>
+          {addons.length>0 && <div className="summary-row"><span>Treatment utama</span><strong>{rupiah(service?.price || 0)}</strong></div>}
           <div className="summary-row">
             <span>Total</span>
             <strong className="summary-total">
-              {ready ? rupiah(service.price) : "Belum diatur"}
+              {ready ? rupiah(service.price+addonTotal(addons)) : "Belum diatur"}
             </strong>
           </div>
           <p className="muted">

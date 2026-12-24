@@ -80,11 +80,12 @@ class CustomerService
         $customer = $this->customer($id);
         if (!isset($match[2])) {
             Database::check($request->isMethod('GET'), 'Metode tidak diizinkan.', 405);
-            $visits = $this->db->rows('SELECT b.id,b.customer,b.phone,b.planned,b.customer_arrived_at,b.wash_at,b.actual_start,b.actual_end,b.service_name,b.duration,b.price,b.discount,b.price-b.discount AS total,b.status,u.name AS therapist,p.amount AS paid,p.method,
+            $visits = $this->db->rows('SELECT b.id,b.customer,b.phone,b.planned,b.customer_arrived_at,b.wash_at,b.actual_start,b.actual_end,b.service_name,b.duration,b.price,b.base_price,b.addons,b.addons_version,b.discount,b.price-b.discount AS total,b.status,u.name AS therapist,p.amount AS paid,p.method,
                 coalesce(n.after_text,\'\') AS note_body,coalesce(n.revision,0) AS note_revision,n.actor_name AS note_actor,n.created_at AS note_updated_at
                 FROM bookings b LEFT JOIN users u ON u.id=b.therapist_id LEFT JOIN payments p ON p.booking_id=b.id
                 LEFT JOIN customer_note_changes n ON n.id=(SELECT id FROM customer_note_changes WHERE customer_id=b.customer_id AND booking_id=b.id ORDER BY revision DESC LIMIT 1)
                 WHERE b.customer_id=? AND b.branch_id=? ORDER BY coalesce(b.actual_start,b.planned) DESC,b.id DESC', [$id, $customer['branch_id']]);
+            $visits=array_map([AddOnService::class,'present'],$visits);
             $vouchers = array_map([GiftVoucher::class,'present'],$this->db->rows('SELECT id,code,amount,method,created_at,expires_on FROM gift_vouchers WHERE customer_id=? AND branch_id=? ORDER BY id DESC',[$id,$customer['branch_id']]));
             return ['customer' => $customer, 'note' => $this->note($id, null), 'visits' => $visits, 'vouchers' => $vouchers,
                 'summary' => ['visits' => count(array_filter($visits, fn($b) => $b['status'] === 'selesai')), 'paid' => array_sum(array_column(array_filter($visits, fn($b) => $b['status'] !== 'dibatalkan'), 'paid')) + array_sum(array_column($vouchers,'amount'))]];

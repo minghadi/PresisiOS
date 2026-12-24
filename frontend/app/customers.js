@@ -393,6 +393,7 @@ function CustomerProfile({ api, id, editable,canWhatsApp=false }) {
                     <h3>
                       {visit.service_name} <span>· {visit.duration} menit</span>
                     </h3>
+                    {visit.addons?.map(line=><p key={line.service_id} className="muted">Add On · {line.name} × {line.quantity} · {money(line.unit_price*line.quantity)}</p>)}
                   </div>
                   <span
                     className={`badge ${visit.status === "selesai" ? "green" : visit.status === "dibatalkan" ? "red" : "amber"}`}

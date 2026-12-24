@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
 import {randomBytes} from 'node:crypto';
+import {verifyAddOns} from './addons-http.mjs';
 
 const backend = fileURLToPath(new URL('../', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'kamalaya-symfony-'));
@@ -673,6 +674,7 @@ try {
   await owner('master', { kind: 'user', id: 1, name: 'Owner', email: 'owner@example.test', role: 'owner', active: false }, 400);
   await verifyBranchProfiles({owner,kasir,manager,client});
   await verifyWhatsApp({owner,kasir,manager,client,sql,mysql,directory:env.WHATSAPP_DATA_DIR});
+  await verifyAddOns({owner,kasir,cashier,sql});
   await owner('logout', {}); await owner('state', undefined, 401);
   await owner('login', { email: 'owner@example.test', password: 'wrong' }, 401);
   await owner('login', { email: 'owner@example.test', password: 'Test-password-123' });

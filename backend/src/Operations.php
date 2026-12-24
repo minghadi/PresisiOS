@@ -171,7 +171,7 @@ class Operations
         $owner = $this->user['role'] === 'owner';
         $data = ['branches' => BranchService::listing($this->db,$owner ? null : $bid), 'day' => $day, 'user' => $this->user, 'permissions' => $this->access->permissions($this->user['role']), 'clock' => Database::stamp()];
         $data['branch_id']=$bid;
-        foreach (['people','queue','services','attendance','exceptions','bookings','payments','vouchers','cash','audit','movements'] as $key) $data[$key] = [];
+        foreach (['people','queue','services','addons','attendance','exceptions','bookings','payments','vouchers','cash','audit','movements'] as $key) $data[$key] = [];
         $actorAccess = $data['permissions'];
         $data['assignable_roles'] = array_values(array_filter(array_keys(Access::ROLES), function ($role) use ($owner, $actorAccess) {
             if ($owner) return true;
@@ -191,12 +191,16 @@ class Operations
         if ($team || $this->can('users')) {
             $data['exceptions'] = $this->db->rows('SELECT e.* FROM exceptions e JOIN users u ON u.id=e.user_id WHERE u.branch_id=?', [$bid]);
         }
-        if ($schedule || $team || $this->any('catalog','users')) $data['services'] = CatalogService::items($this->db,$bid,'service');
+        if ($schedule || $team || $this->any('catalog','users')) {
+            $offers=CatalogService::items($this->db,$bid,'service');
+            $data['services']=array_values(array_filter($offers,fn($s)=>$s['duration']>0));
+            $data['addons']=array_values(array_filter($offers,fn($s)=>$s['duration']===0));
+        }
         $data['queue_revision'] = $this->db->one('SELECT revision FROM therapist_queue WHERE branch_id=? AND day=?',[$bid,$day])['revision'] ?? 0;
         $data['queue_manual'] = (bool)$this->db->one('SELECT user_id FROM therapist_queue_order WHERE branch_id=? AND day=? LIMIT 1',[$bid,$day]);
         if ($schedule) {
             $data['bookings'] = $this->db->rows("SELECT b.*,p.method,p.amount AS paid,p.created_at AS paid_at,p.reference,p.tendered,u.name AS therapist FROM bookings b LEFT JOIN payments p ON p.booking_id=b.id LEFT JOIN users u ON u.id=b.therapist_id WHERE b.branch_id=? AND (substr(b.planned,1,10)=? OR (b.status!='dibatalkan' AND p.id IS NULL)) ORDER BY b.planned", [$bid,$day]);
-            foreach ($data['bookings'] as &$booking) { unset($booking['room_id'],$booking['room_end']); } unset($booking);
+            foreach ($data['bookings'] as &$booking) { $booking=AddOnService::present($booking);unset($booking['room_id'],$booking['room_end']); } unset($booking);
         }
         if ($this->any('dashboard','pos','cash','reports')) {
             $data['payments'] = $this->db->rows("SELECT p.*,b.customer,b.status,b.service_name,b.duration,'treatment' AS type,NULL AS voucher_code FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE b.branch_id=? AND substr(p.created_at,1,10)=?
@@ -328,7 +332,7 @@ class Operations
             Database::check(is_array($ids) && array_is_list($ids) && count($ids) <= 1000,'Daftar jasa tidak valid.');
             foreach ($ids as $id) {
                 Database::integer($id,1);
-                Database::check((bool)$this->db->one('SELECT s.id FROM services s WHERE s.id=? AND (s.deleted_at IS NULL OR EXISTS(SELECT 1 FROM therapist_services t WHERE t.service_id=s.id AND t.user_id=?))',[$id,$user]),'Jasa tidak ditemukan.',404);
+                Database::check((bool)$this->db->one('SELECT s.id FROM services s WHERE s.id=? AND s.duration>0 AND (s.deleted_at IS NULL OR EXISTS(SELECT 1 FROM therapist_services t WHERE t.service_id=s.id AND t.user_id=?))',[$id,$user]),'Jasa treatment tidak ditemukan.',404);
             }
             Database::check(count($ids) === count(array_unique($ids)),'Jasa tidak boleh duplikat.');
             return $ids;
@@ -337,7 +341,7 @@ class Operations
         Database::check(is_array($names) && array_is_list($names) && count($names) <= 1000,'Kompetensi tidak valid.');
         $ids = [];
         foreach (array_unique($names) as $name) {
-            $rows = $this->db->rows('SELECT id FROM services WHERE name=? AND deleted_at IS NULL',[Database::text($name,120)]);
+            $rows = $this->db->rows('SELECT id FROM services WHERE name=? AND duration>0 AND deleted_at IS NULL',[Database::text($name,120)]);
             Database::check((bool)$rows,'Jasa tidak ditemukan.');
             array_push($ids,...array_column($rows,'id'));
         }
@@ -466,10 +470,15 @@ class Operations
     {
         $this->allow('reservations'); $bid = $this->branch($p['branch_id'] ?? null);
         $key = Database::text($p['request_key'] ?? null,80);
-        $existing = $this->db->one('SELECT id,branch_id FROM bookings WHERE request_key=?',[$key]);
-        if ($existing) { $this->branch($existing['branch_id']); return $existing['id']; }
+        $existing = $this->db->one('SELECT id,branch_id,addons FROM bookings WHERE request_key=?',[$key]);
+        if ($existing) {
+            $this->branch($existing['branch_id']);
+            Database::check(!array_key_exists('addons',$p) || AddOnService::selection($p['addons'])===AddOnService::selection(AddOnService::lines($existing)),'Reservasi sudah tersimpan dengan Add On berbeda. Muat ulang sebelum melanjutkan.',409);
+            return $existing['id'];
+        }
         $svc = CatalogService::offer($this->db,$bid,(int)($p['service_id'] ?? 0));
         Database::check($svc && $svc['active'] && $svc['price'] > 0,'Jasa tidak ditawarkan atau harga cabang belum diatur.');
+        Database::check($svc['duration']>0,'Add On harus ditambahkan pada treatment utama, bukan dijadikan reservasi tersendiri.');
         $start = self::date($p['planned'] ?? null);
         Database::check($start->format('Y-m-d') >= Database::now()->format('Y-m-d'),'Tanggal reservasi tidak boleh sebelum hari ini.');
         $kind = $p['kind'] ?? ''; Database::check(in_array($kind,['reservasi','walk-in'],true),'Jenis kedatangan tidak valid.');
@@ -480,6 +489,8 @@ class Operations
         $customer = $this->saleCustomer($p, $bid);
         $name = $customer['name']; $phone = $customer['phone']; $customerId = $customer['id'];
         $id = $this->db->run('INSERT INTO bookings(request_key,branch_id,customer,phone,service_id,service_name,duration,price,therapist_id,room_id,planned,block_end,room_end,kind,created_by,created_at,customer_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',[$key,$bid,$name,$phone,$svc['id'],$svc['name'],$svc['duration'],$svc['price'],$candidate['therapist_id'],$candidate['room_id'],$candidate['planned'],$candidate['block_end'],$candidate['room_end'],$kind,$this->user['id'],Database::stamp(),$customerId]);
+        $addons=AddOnService::quote($this->db,$bid,$p['addons'] ?? []);
+        AddOnService::save($this->db,$this,$this->booking($id),$addons);
         $this->audit('Transaksi dibuat',['id' => $id,'jenis' => $kind,'pelanggan' => $p['customer']],$bid); return $id;
     }
 
@@ -677,10 +688,16 @@ class Operations
         } elseif ($action === 'pay') {
             if ($this->db->one('SELECT id FROM payments WHERE booking_id=?',[$id])) {
                 Database::check(!array_key_exists('discount',$p) || $p['discount'] === $b['discount'],'Pembayaran sudah tersimpan. Diskon transaksi lunas tidak dapat diubah.',409);
+                Database::check(!array_key_exists('addons',$p) || AddOnService::selection($p['addons'])===AddOnService::selection(AddOnService::lines($b)),'Pembayaran sudah tersimpan. Add On transaksi lunas tidak dapat diubah.',409);
                 return;
             }
             Database::check($b['status'] !== 'dibatalkan','Transaksi dibatalkan tidak dapat dibayar.');
             Database::check(!array_key_exists('original_discount',$p) || $p['original_discount'] === $b['discount'],'Diskon transaksi sudah berubah. Muat ulang sebelum membayar.',409);
+            if(array_key_exists('addons',$p)){
+                Database::check(($p['original_addons_version'] ?? null)===$b['addons_version'],'Add On transaksi sudah berubah. Muat ulang sebelum membayar.',409);
+                $addons=AddOnService::quote($this->db,$b['branch_id'],$p['addons'],AddOnService::lines($b));
+                $b=AddOnService::save($this->db,$this,$b,$addons);
+            }
             $discount = array_key_exists('discount',$p) ? Database::integer($p['discount'],0,$b['price']) : $b['discount'];
             $total = $b['price']-$discount;
             $payment = $this->paymentDetails($p, $b['branch_id'], $total);
@@ -727,11 +744,15 @@ class Operations
     private function export(Request $request): Response
     {
         $this->allow('reports', 2); $bid = $this->branch((int) $request->query->get('branch',$this->defaultBranch()));
-        $rows = $this->db->rows("SELECT b.id,b.customer,b.service_name,b.duration,b.planned,b.status,b.price,b.discount,p.method,p.amount,p.created_at AS paid_at,'treatment' AS type,NULL AS voucher_code,b.customer_arrived_at,b.wash_at,b.actual_start,b.actual_end FROM bookings b LEFT JOIN payments p ON p.booking_id=b.id WHERE b.branch_id=?
-            UNION ALL SELECT v.id,v.customer,'Gift Voucher',0,v.created_at,'terjual',v.amount,0,v.method,v.amount,v.created_at,'gift-voucher',v.code,NULL,NULL,NULL,NULL FROM gift_vouchers v WHERE v.branch_id=? ORDER BY planned,id",[$bid,$bid]);
+        $rows = $this->db->rows("SELECT b.id,b.customer,b.service_name,b.duration,b.planned,b.status,b.price,b.discount,p.method,p.amount,p.created_at AS paid_at,'treatment' AS type,NULL AS voucher_code,b.customer_arrived_at,b.wash_at,b.actual_start,b.actual_end,coalesce(b.base_price,b.price) AS base_price,b.addons FROM bookings b LEFT JOIN payments p ON p.booking_id=b.id WHERE b.branch_id=?
+            UNION ALL SELECT v.id,v.customer,'Gift Voucher',0,v.created_at,'terjual',v.amount,0,v.method,v.amount,v.created_at,'gift-voucher',v.code,NULL,NULL,NULL,NULL,v.amount,'[]' FROM gift_vouchers v WHERE v.branch_id=? ORDER BY planned,id",[$bid,$bid]);
         $out = fopen('php://temp','r+'); fwrite($out,"\xEF\xBB\xBF");
-        fputcsv($out,['id','customer','service_name','duration','planned','status','price','discount','method','amount','paid_at','type','voucher_code','customer_arrived_at','wash_at','actual_start','actual_end']);
-        foreach ($rows as $r) { fputcsv($out,array_map(fn($v) => is_string($v) && preg_match('/^[=+@\-\t\r]/',$v) ? "'".$v : $v,$r)); }
+        $headers=['id','customer','service_name','duration','planned','status','price','discount','method','amount','paid_at','type','voucher_code','customer_arrived_at','wash_at','actual_start','actual_end','base_price','addon_total','addons'];fputcsv($out,$headers);
+        foreach ($rows as $r) {
+            $lines=AddOnService::lines($r);$r['addon_total']=AddOnService::total($lines);
+            $r['addons']=implode('; ',array_map(fn($a)=>$a['name'].' x'.$a['quantity'].' @'.$a['unit_price'],$lines));
+            fputcsv($out,array_map(fn($key) => is_string($r[$key]) && preg_match('/^[=+@\-\t\r]/',$r[$key]) ? "'".$r[$key] : $r[$key],$headers));
+        }
         rewind($out); $content = stream_get_contents($out); fclose($out);
         return new Response($content,200,['Content-Type' => 'text/csv; charset=utf-8','Content-Disposition' => 'attachment; filename="kamalaya-transaksi.csv"']);
     }

@@ -3231,3 +3231,19 @@ dialog textarea {
 .addon-quantity{display:grid;flex:none;gap:4px;width:76px;font-size:11px}
 .addon-quantity input{width:100%;min-width:0;padding:8px}
 .addon-picker>.summary-row{border-top:1px solid var(--border);padding-top:12px;font-size:13px}
+
+.customer-import p{font-size:13px;line-height:1.7}
+.customer-import a{text-decoration:underline;text-underline-offset:3px}
+.customer-import-stats{margin:0}
+.customer-import-stats .stat{display:grid;gap:8px}
+.customer-import-filter{max-width:260px}
+.customer-import table{table-layout:fixed;min-width:760px}
+.customer-import th,.customer-import td{white-space:normal;overflow-wrap:anywhere}
+.customer-import th:first-child{width:80px}
+.customer-import th:nth-child(2){width:32%}
+.customer-import th:nth-child(3){width:160px}
+.customer-import td{vertical-align:top}
+.customer-import td small{display:block;margin-top:6px;line-height:1.6;overflow-wrap:anywhere}
+.customer-import-confirm.check{justify-content:flex-start;align-items:flex-start}
+.customer-import-confirm input{margin-top:3px}
+.customer-import-pagination{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}

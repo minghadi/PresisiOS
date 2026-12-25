@@ -57,6 +57,10 @@ class CustomerService
     public function dispatch(Request $request, string $path, array $p): array
     {
         $this->operations->allow('customers', $request->isMethod('GET') ? 1 : 2);
+        if ($path === 'customers/import') {
+            Database::check($request->isMethod('POST'), 'Gunakan upload Google CSV.', 405);
+            return (new GoogleContactsImport($this->db, $this->operations))->run($p);
+        }
         if ($path === 'customers') {
             if ($request->isMethod('GET')) {
                 $branch = $this->operations->branch((int) $request->query->get('branch', $this->operations->defaultBranch()));

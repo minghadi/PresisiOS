@@ -118,7 +118,8 @@ class HrService
             foreach ($bookings as $b) {
                 if ($b['therapist_id'] !== $therapist['id']) continue;
                 $b['commission_basis_points'] = $this->commissionOn($commissions,$therapist['id'],substr($b['actual_end'],0,10));
-                $b['commission'] = intdiv($b['amount'] * $b['commission_basis_points'] + 5000, 10000);
+                $b['basis_amount'] = $b['price'];
+                $b['commission'] = intdiv($b['basis_amount'] * $b['commission_basis_points'] + 5000, 10000);
                 $treatments[] = $b;
             }
             $days = [];
@@ -131,7 +132,7 @@ class HrService
             $commission = array_sum(array_column($treatments, 'commission'));
             $daily = array_sum(array_column($days, 'allowance'));
             $fine = array_sum(array_column($fines, 'amount'));
-            $summaries[] = ['therapist' => $therapist, 'treatment_count' => count($treatments), 'basis_amount' => array_sum(array_column($treatments,'amount')), 'commission' => $commission, 'attendance_days' => count($days), 'daily_allowance' => $daily, 'fines' => $fine, 'estimated_total' => $commission+$daily-$fine, 'treatments' => $treatments, 'attendance' => $days, 'violations' => $this->operations->can('hrd_violations') ? $fines : []];
+            $summaries[] = ['therapist' => $therapist, 'treatment_count' => count($treatments), 'basis_amount' => array_sum(array_column($treatments,'basis_amount')), 'commission' => $commission, 'attendance_days' => count($days), 'daily_allowance' => $daily, 'fines' => $fine, 'estimated_total' => $commission+$daily-$fine, 'treatments' => $treatments, 'attendance' => $days, 'violations' => $this->operations->can('hrd_violations') ? $fines : []];
         }
         return ['from' => $from, 'to' => $to, 'employees' => $employees, 'therapists' => $therapists, 'commission_history' => $commissions, 'summaries' => $summaries, 'violations' => $this->operations->can('hrd_violations') ? $violations : [], 'as_of' => Database::stamp()];
     }

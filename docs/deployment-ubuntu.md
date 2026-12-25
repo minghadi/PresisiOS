@@ -22,7 +22,7 @@ Periksa kondisi source berikut sebelum membuat rilis:
 
 - Gunakan commit rilis yang memuat WhatsApp dua arah, pengecualian grup, tampilan balon Customer dengan pesan terbaru di atas, `whatsapp/src/media-policy.mjs`, `backend/src/IntegrationVault.php`, dan `backend/bin/integration-key.php`. File environment, dependency, build Windows, database, dan master key tetap di luar Git.
 - `backend/src/Kernel.php` membatasi trusted hosts ke localhost. Tambahkan domain produksi seperti pada langkah 6.
-- Penyimpanan API key **Firecrawl, Apify, dan Bright Data** mendukung Ubuntu melalui PHP OpenSSL AES-256-GCM dengan `INTEGRATION_ENCRYPTION_KEY`. Jalankan `backend/bin/integration-key.php --initialize` satu kali setelah dependency terpasang. Rilis harus memuat `backend/src/IntegrationVault.php`; versi sebelumnya masih memakai Windows DPAPI dan menghasilkan error enkripsi pada Linux. Chat AI/Content Studio memakai `OPENAI_API_KEY` dari environment.
+- Penyimpanan API key **Firecrawl, Apify, dan Bright Data** mendukung Ubuntu melalui PHP OpenSSL AES-256-GCM dengan `INTEGRATION_ENCRYPTION_KEY`. Jalankan `backend/bin/integration-key.php --initialize` satu kali setelah dependency terpasang. Rilis harus memuat `backend/src/IntegrationVault.php`; versi sebelumnya masih memakai Windows DPAPI dan menghasilkan error enkripsi pada Linux. Chat AI memakai `OPENAI_API_KEY` dari environment.
 - Worker WhatsApp sudah memiliki jalur Linux: master key `master-key.bin`, direktori privat, dan permission file terbatas. Key DPAPI Windows tidak bisa langsung dipakai sebagai file key Linux. Rencana paling sederhana adalah putuskan perangkat Windows sebelum backup final, kemudian scan ulang QR di Ubuntu. Pesan bisnis yang sudah tersimpan tetap ikut backup.
 
 `start.ps1` dan `install.ps1` adalah launcher lokal Windows. Pada Ubuntu, gunakan instalasi berikut serta systemd; server Symfony dijalankan melalui PHP-FPM.
@@ -153,7 +153,7 @@ FRONTEND_ORIGIN='https://ops.example.com'
 WHATSAPP_DATA_DIR='/var/lib/kamalaya/whatsapp'
 # Batas untuk audio/dokumen yang diizinkan; gambar/video tetap dikecualikan.
 WHATSAPP_MAX_MEDIA_MB=25
-# Opsional untuk Chat AI / Content Studio:
+# Opsional untuk Chat AI:
 # OPENAI_API_KEY='ISI_API_KEY_SERVER'
 # INTEGRATION_ENCRYPTION_KEY dibuat oleh perintah integration-key.php --initialize.
 ```

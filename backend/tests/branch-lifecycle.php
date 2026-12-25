@@ -66,6 +66,7 @@ foreach([[$id,3,1], [1,4,2]] as [$bid,$uid,$row]){
     $db->run("INSERT INTO hrd_therapist_commissions VALUES(?,'2026-11-01',2500,1,'2026-11-26T11:00:00')",[$uid]);
     $db->run("INSERT INTO hrd_violations(request_key,branch_id,employee_id,occurred_on,description,amount,created_by,created_at) VALUES(?,?,?,'2026-11-26','Old fine',10000,1,'2026-11-26T11:00:00')",['fine-'.$row,$bid,$uid]);
     $db->run("INSERT INTO audit(branch_id,user_id,action,details,created_at) VALUES(?,1,'Old audit','{}','2026-11-26T11:00:00')",[$bid]);
+    $db->run("INSERT INTO studio_drafts(title,brief,platform,duration,tone,goal,sources,created_by,updated_at) VALUES('Legacy draft','Archived content','TikTok',30,'Warm','Archive','Legacy source',?,'2026-11-26T11:00:00')",[$uid]);
 }
 function fingerprint():string{global $db;$state=[];foreach(App\MySqlTransfer::TABLES as $table)$state[$table]=$db->rows('SELECT * FROM "'.$table.'"');return hash('sha256',serialize($state));}
 $before=fingerprint();
@@ -85,6 +86,7 @@ check(!$db->one('SELECT id FROM branches WHERE id=?',[$id]),'Branch physically r
 foreach(['cash','rooms','customers','bookings','gift_vouchers','inventory_items','inventory_movements','hrd_rates','hrd_violations','therapist_queue','therapist_queue_order','branch_logo_chunks','branch_service_prices','branch_product_prices','audit'] as $table)check($db->one('SELECT count(*) n FROM '.$table.' WHERE branch_id=?',[$id])['n']===0,'Target rows removed: '.$table);
 foreach(['attendance','exceptions','skills','therapist_services','hrd_therapist_commissions'] as $table)check($db->one('SELECT count(*) n FROM '.$table.' WHERE user_id=3')['n']===0,'Staff rows removed: '.$table);
 check(!$db->one('SELECT id FROM users WHERE id=3'),'Inactive branch staff removed');
+check(!$db->one('SELECT id FROM studio_drafts WHERE created_by=3') && $db->one('SELECT id FROM studio_drafts WHERE created_by=4')!==null,'Legacy content is removed only with its deleted branch and no longer blocks deletion');
 check(!$db->one('SELECT "key" FROM login_attempts WHERE "key"=?',['127.0.0.1:c@example.test']) && $db->one('SELECT "key" FROM login_attempts WHERE "key"=?',['127.0.0.1:a@example.test'])!==null,'Login attempt records removed only for deleted staff');
 check(!$db->one('SELECT id FROM payments WHERE booking_id=1') && !$db->one('SELECT id FROM discounts WHERE booking_id=1') && !$db->one('SELECT id FROM movements WHERE cash_id=1') && !$db->one('SELECT id FROM customer_note_changes WHERE customer_id=1'),'Booking, cash and note dependents removed');
 foreach($protected as $table=>$rows)check($db->rows('SELECT * FROM '.$table.' WHERE branch_id=1')===$rows,'Other branch rows unchanged: '.$table);

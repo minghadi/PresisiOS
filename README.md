@@ -85,7 +85,7 @@ Jika Node bawaan komputer masih versi 16, gunakan `install.ps1 -NodePath 'C:\pat
 | `backend/src/Kernel.php` | Symfony FrameworkBundle, container dependency injection, dan routing |
 | `backend/src/ApiController.php` | JSON API, session, CSRF, origin, dan transaksi database |
 | `backend/src/Operations.php` | Akses cabang, katalog, pegawai, reservasi, POS, kas, laporan, audit, dan backup |
-| `backend/src/AiService.php` | Chat, pengetahuan, Content Studio, dan kredensial integrasi |
+| `backend/src/AiService.php` | Chat, pengetahuan, dan kredensial integrasi |
 | `backend/src/CustomerService.php` | Profil customer, pencarian nama/telepon, riwayat kunjungan, dan log perubahan catatan |
 | `backend/src/DatabaseConnection.php` | Konfigurasi koneksi SQLite, MySQL/MariaDB, dan PostgreSQL dari environment server |
 | `backend/src/MySqlTransfer.php` | Migrasi SQLite ke MySQL, verifikasi seluruh kolom, dan backup SQL konsisten |
@@ -160,13 +160,17 @@ Pada menu **Reservasi**, tarik slot kosong ke atas atau ke bawah dalam satu kolo
 
 Pada **Produk / Jasa**, pilih jenis **Jasa** lalu **Durasi jasa → Add On — tanpa durasi**. Tarif dan status aktif mengikuti cabang yang dipilih. Add On ditambahkan pada treatment utama saat membuat reservasi atau melalui **Catat pembayaran**, dengan jumlah masing-masing 1–99. Add On mengikuti terapis reservasi dan tidak menambah durasi treatment, buffer, atau alokasi jadwal; Add On tidak dapat dibuat sebagai reservasi tersendiri.
 
-Harga/nama Add On disimpan sebagai rincian transaksi. Perubahan harga katalog berikutnya mempertahankan harga yang sudah tersimpan pada reservasi; item baru memakai tarif cabang saat ditambahkan. Add On dapat ditambah, diubah jumlahnya, atau dilepas sebelum pembayaran. Transaksi lunas tidak dapat diubah. Total pembayaran adalah harga treatment utama + total Add On − diskon. Dasar komisi terapis mencakup pembayaran bersih beserta Add On, tanpa menambah jumlah treatment. Rincian tersedia pada detail reservasi, struk, riwayat Customer, StaffComm, serta CSV. Perubahan Add On tercatat dalam Riwayat aktivitas.
+Harga/nama Add On disimpan sebagai rincian transaksi. Perubahan harga katalog berikutnya mempertahankan harga yang sudah tersimpan pada reservasi; item baru memakai tarif cabang saat ditambahkan. Add On dapat ditambah, diubah jumlahnya, atau dilepas sebelum pembayaran. Transaksi lunas tidak dapat diubah. Total pembayaran adalah harga treatment utama + total Add On − diskon. Dasar komisi terapis mencakup harga treatment utama beserta Add On sebelum diskon, tanpa menambah jumlah treatment. Rincian tersedia pada detail reservasi, struk, riwayat Customer, StaffComm, serta CSV. Perubahan Add On tercatat dalam Riwayat aktivitas.
 
 Migrasi otomatis memperluas durasi jasa agar menerima `0` untuk Add On dan menambah `bookings.base_price`, `bookings.addons` (snapshot JSON), serta `bookings.addons_version`. `bookings.price` tetap menjadi subtotal keseluruhan sebelum diskon, sehingga laporan dan kas memakai total yang sama. Reservasi lama mendapat rincian Add On kosong tanpa perubahan nilai atau jadwal. Jalankan `backend/bin/database-info.php --initialize` dalam maintenance setelah backup saat update production.
 
 ## Data dan backup
 
 Menu **Customer** tersedia untuk Owner, Manager, dan Kasir, mengikuti akses cabang. Pencarian mendukung nama dan nomor telepon, termasuk format `08…`/`+62…`. Profil menampilkan seluruh treatment/reservasi, harga, diskon, tagihan, pembayaran, dan terapis. Catatan khusus profil dan catatan per kunjungan memiliki log permanen: isi sebelum/sesudah, ID dan nama staff saat mengubah, waktu WIB, serta nomor revisi. Edit dari tab lama ditolak bila revisinya sudah berubah; catatan kosong dapat disimpan untuk menghapus isi dengan tetap menyimpan jejaknya. Isi catatan tidak dimasukkan ke audit umum atau snapshot Chat AI.
+
+**Customer → Import Google CSV** menerima file hasil ekspor Google Contacts, maksimal 2 MB dan 5.000 kontak. Pratinjau menampilkan kontak baru, duplikat, nomor tidak valid, dan catatan sebelum pengguna mengonfirmasi cabang tujuan. Nama serta nomor utama diimpor; Notes dan nomor valid tambahan menjadi catatan profil dengan log pelaku/waktu. Google CSV modern (`First Name`, `Last Name`) dan lama (`Name`, `Given Name`, `Family Name`) didukung. Nomor Indonesia dinormalisasi menjadi `08…`, nomor asing memakai `+kode negara`. Kontak tanpa nama/nomor valid dilewati. Duplikat berdasarkan nama dan nomor yang dinormalisasi dalam cabang yang sama dilewati tanpa mengubah catatan lama; nama berbeda dengan nomor keluarga yang sama tetap terpisah. Impor ulang aman, penulisan transaksional, dan izin mengikuti **Kelola Customer**. [Format, batas, dan cara memakai impor](docs/google-contacts-import.md).
+
+Content Studio telah dihapus dari navigasi, matriks akses, dan proses AI. Endpoint lamanya mengembalikan HTTP 410. Tabel historis tetap disertakan pada backup/restore agar backup versi lama dapat dipulihkan; konten milik staf cabang ikut dihapus apabila cabang dihapus permanen. Chat AI, Pengetahuan AI, dan Integrasi API tetap tersedia.
 
 POS menyediakan pemilih customer tersimpan. Transaksi tanpa pilihan profil akan mencocokkan **nama dan nomor telepon yang sama dalam cabang yang sama**. Nama yang sama dengan nomor berbeda tidak digabung. Tanpa nomor telepon, pilih profil tersimpan secara eksplisit pada kunjungan berikutnya. Migrasi menautkan transaksi lama dengan aturan yang sama, mempertahankan snapshot nama/telepon transaksi, dan membuat backup `pre-customer-*.sqlite3` sebelum mengubah transaksi yang sudah ada. Profil lintas cabang tetap terpisah.
 
@@ -212,25 +216,14 @@ Setiap chat mengirim snapshot yang diizinkan serta catatan aktif ke OpenAI Respo
 
 Owner mendapat snapshot cabang terpilih ditambah ringkasan seluruh waktu per cabang, 200 treatment terbaru, data tim, dan 100 sesi kas terbaru. Pegawai hanya mendapat snapshot sesuai aksesnya; catatan owner tidak dikirim. Snapshot bukan seluruh histori tanpa batas. Belum ada pencarian semantik dokumen, upload PDF, atau akses Obsidian otomatis; masukkan konteks lewat editor. AI baca saja, tanpa alat perubahan transaksi. Jawaban perlu diperiksa terhadap sumber sebelum menjadi keputusan bisnis.
 
-Versi Symfony sudah diuji untuk penolakan akses menu privat, kondisi tanpa API key, dan aturan gate QC/PM. Panggilan model nyata dan layanan eksternal belum diuji pada migrasi ini.
-
-
-## Content Studio — tambahan 1 November 2026
-
-Menu khusus owner mengintegrasikan kebutuhan RANGKUMAN-PROYEK-KAMALAYA.md ke dashboard: brief Instagram Reels/TikTok, durasi 20/30/40 detik, gaya, tujuan, bukti riset, draft database, editor/revisi, unduhan teks, dan hasil lima tahap. Empat peran AI dijalankan sebagai panggilan model berurutan dengan konteks bersama, bukan empat proses agen otonom. Klik Jalankan tahap berikut untuk setiap tahap.
-
-Urutan: Research → QC Research → Script Writer → QC Script → Project Manager. Menggunakan koneksi OpenAI yang sama dengan chat dan pengetahuan aktif. Tidak melakukan pencarian internet otomatis: owner memasukkan sumber, tanggal observasi dan bukti. Tidak ada publikasi, DM, atau iklan otomatis. Tidak menggunakan riwayat localStorage dari prototipe port 4173.
-
-Kelulusan dihitung server dari nilai terendah QC Script dan PM per dimensi: total tertimbang minimal 9 sebelum pembulatan, tiap dimensi minimal 8, merek/akurasi minimal 9, lima gate harus true, bukti/alasan evaluasi terisi, dan evaluasi pass. Ini evaluasi AI atas bukti yang diberikan, bukan verifikasi kebenaran sumber independen. Owner menyetujui hanya versi berstatus ready. Edit membatalkan evaluasi sebelumnya dan mengulang dari riset, maksimal tiga revisi. Draft HOLD perlu direvisi. Tahap terputus karena restart menjadi HOLD.
-
-Batas: belum ada collector tren, loop revisi otomatis, performance analytics, knowledge graph, animasi karakter dari prototipe, atau penilaian manusia per dimensi. Koneksi model langsung belum diuji tanpa API key; uji integrasi memakai jawaban stub. Dokumen sumber asli dan aplikasi prototipe tidak diubah.
+Versi Symfony sudah diuji untuk penolakan akses menu privat dan kondisi tanpa API key. Panggilan model nyata dan layanan eksternal belum diuji pada migrasi ini.
 
 
 ## Integrasi API: Firecrawl, Apify, Bright Data
 
 Owner dapat membuka menu Integrasi API untuk menambah, mengganti, atau menghapus key. Di Ubuntu/Linux, key dienkripsi melalui PHP OpenSSL AES-256-GCM sebelum disimpan pada kolom biner database. Siapkan `INTEGRATION_ENCRYPTION_KEY` satu kali memakai `php backend/bin/integration-key.php --initialize`; perintah `--check` memeriksa enkripsi tanpa menghubungi provider atau mencetak rahasia. Inisialisasi berulang mempertahankan kunci yang sudah valid. Cadangkan environment bersama database. Windows tetap mendukung credential DPAPI lama; bila kunci portabel dikonfigurasi, penyimpanan baru memakai format portabel. API hanya mengembalikan empat karakter terakhir dan status tersimpan; log audit hanya mencatat penyedia/aksi. Key tidak dimasukkan ke konteks AI dan database tetap diabaikan Git.
 
-Fitur ini menyimpan kredensial saja: belum ada uji koneksi provider, collector scraping, atau pemakaian otomatis dalam Content Studio. Menghapus key lokal tidak mencabut key di provider. Backup memuat ciphertext terikat akun Windows; pada komputer/akun Windows lain key perlu dimasukkan ulang. Server harus tetap lokal; HTTPS dan peninjauan keamanan diperlukan sebelum deployment jaringan.
+Fitur ini menyimpan kredensial saja: belum ada uji koneksi provider, collector scraping, atau pemakaian otomatis untuk pengumpulan konten. Menghapus key lokal tidak mencabut key di provider. Backup memuat ciphertext terikat akun Windows; pada komputer/akun Windows lain key perlu dimasukkan ulang. Server harus tetap lokal; HTTPS dan peninjauan keamanan diperlukan sebelum deployment jaringan.
 
 ## Tema Warm Future — 13 November 2026
 
@@ -244,7 +237,7 @@ Pengujian tema pada versi Next.js mencakup desktop/390 px, navigasi POS, pergant
 
 Secara default, menu StaffComm dan API `/api/hrd*` tersedia untuk Owner dan Manager. Owner dapat menyesuaikan akses role dari Settings → Alokasi akses. Owner dapat mengakses semua cabang, sedangkan Manager mengikuti cabang penugasannya. Owner membuat akun Manager dari Settings → Pengguna. Settings → Uang harian tersedia untuk kedua peran tersebut pada cabang yang diizinkan.
 
-Perhitungan Komisi menyediakan periode tanggal dengan default bulan berjalan dalam WIB, selector terapis, ringkasan dan rincian treatment, kehadiran, serta denda. Dasar komisi adalah pembayaran setelah diskon untuk treatment selesai dan lunas, dikelompokkan menurut tanggal selesai. Tarif awal 25%, dengan pembulatan ke rupiah per treatment. Uang harian awal Rp25.000 dihitung sekali per tanggal hadir. Estimasi penerimaan adalah komisi ditambah uang harian dikurangi denda pada periode itu. Terapis dan kehadiran mengikuti penempatan cabang pegawai saat ini.
+Perhitungan Komisi menyediakan periode tanggal dengan default bulan berjalan dalam WIB, selector terapis, ringkasan dan rincian treatment, kehadiran, serta denda. Dasar komisi adalah harga awal transaksi yang tersimpan (`bookings.price`: treatment utama + Add On), sebelum diskon, untuk treatment selesai dan lunas, dikelompokkan menurut tanggal selesai. Diskon, termasuk diskon 100%, tidak mengurangi komisi; pembayaran tetap dicatat sebesar tagihan setelah diskon. Tarif awal 25%, dengan pembulatan ke rupiah per treatment. Rincian StaffComm memisahkan dasar komisi dan nominal yang dibayar. Laporan periode lama dihitung kembali menggunakan aturan ini dan harga transaksi historis, bukan harga katalog terbaru. Uang harian awal Rp25.000 dihitung sekali per tanggal hadir. Estimasi penerimaan adalah komisi ditambah uang harian dikurangi denda pada periode itu. Terapis dan kehadiran mengikuti penempatan cabang pegawai saat ini.
 
 Komisi menjadi atribut personal terapis, dengan riwayat bertanggal pada `hrd_therapist_commissions` dan default 25%. StaffComm → Perhitungan Komisi → Komisi per terapis menyediakan Edit komisi dan riwayat masing-masing terapis. Hanya endpoint POST `/api/hrd/commissions` dengan akses Kelola komisi StaffComm yang dapat mengubahnya; form Tambah/Edit pengguna tidak menampilkan komisi dan endpoint master pengguna menolak atribut komisi. Tarif pada tanggal treatment selesai dipakai untuk perhitungan. Uang harian tetap per cabang dan mengikuti tanggal hadir. Pengaturan tanggal berlaku yang sama diperbarui saat disimpan kembali; tanggal lampau menghitung ulang estimasi sejak tanggal tersebut.
 

@@ -53,7 +53,6 @@ final class BranchService
         Database::check(!$this->db->one("SELECT id FROM bookings WHERE branch_id=? AND status IN ('menunggu','berlangsung') LIMIT 1",[$id]),'Selesaikan atau batalkan reservasi cabang sebelum menghapus.',409);
         Database::check(!$this->db->one('SELECT id FROM cash WHERE branch_id=? AND closed_at IS NULL LIMIT 1',[$id]),'Tutup sesi kas cabang sebelum menghapus.',409);
         $users="SELECT id FROM users WHERE branch_id=? AND role<>'owner'";
-        Database::check(!$this->db->one("SELECT id FROM studio_drafts WHERE created_by IN ($users) LIMIT 1",[$id]),'Staf cabang masih memiliki konten bersama. Pindahkan staf tersebut ke cabang lain sebelum menghapus.',409);
         // This marker exists only inside the transaction. It permits deleting this
         // branch's note history without disabling protections on other branches.
         $this->db->run('UPDATE branches SET deleted_at=? WHERE id=?',['purging:'.Database::stamp(),$id]);
@@ -86,6 +85,7 @@ final class BranchService
             'DELETE FROM branch_logo_chunks WHERE branch_id=?',
             'DELETE FROM branch_service_prices WHERE branch_id=?',
             'DELETE FROM branch_product_prices WHERE branch_id=?',
+            "DELETE FROM studio_drafts WHERE created_by IN ($users)",
             "DELETE FROM hrd_therapist_commissions WHERE user_id IN ($users)",
             "DELETE FROM attendance WHERE user_id IN ($users)",
             "DELETE FROM exceptions WHERE user_id IN ($users)",

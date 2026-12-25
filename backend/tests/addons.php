@@ -64,7 +64,8 @@ pay($id,[['service_id'=>$oil],['service_id'=>$pack,'quantity'=>2]],5000);check($
 reject(fn()=>pay($id,[['service_id'=>$oil]],5000),409);
 $db->run("UPDATE bookings SET status='selesai',actual_end='2026-11-26T12:00:00' WHERE id=?",[$id]);
 $report=(new HrService($db,$ops))->dispatch(Request::create('/api/hrd?branch=1&from=2026-11-01&to=2026-11-30','GET'),'hrd',[]);$summary=array_values(array_filter($report['summaries'],fn($s)=>$s['therapist']['id']===4))[0];
-check($summary['basis_amount']===150000 && $summary['commission']===37500 && $summary['treatment_count']===1,'Add On participates in therapist commission without increasing treatment count');
+check($summary['basis_amount']===155000 && $summary['commission']===38750 && $summary['treatment_count']===1,'Add On participates in therapist commission before discount without increasing treatment count');
+check($summary['treatments'][0]['basis_amount']===155000 && $summary['treatments'][0]['amount']===150000,'Commission basis and collected payment remain separate amounts');
 $profile=(new CustomerService($db,$ops))->dispatch(Request::create('/api/customers/'.$booking['customer_id'],'GET'),'customers/'.$booking['customer_id'],[]);check(count($profile['visits'][0]['addons'])===2 && $profile['visits'][0]['total']===150000,'Customer history shows Add On snapshots and the complete paid bill');
 $csv=request('export?branch=1')->getContent();check(str_contains($csv,'Oil Add On x1 @25000') && str_contains($csv,'Warm Pack x2 @15000') && str_contains($csv,'addon_total'),'CSV includes Add On itemization');
 $state=request('state?branch=1&day=2026-11-26');check($state['cash'][0]['calculated']===150000,'Cash totals include Add On payments');

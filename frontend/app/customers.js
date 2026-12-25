@@ -5,6 +5,7 @@ import { Icon } from "./icons";
 import { voucherDate } from "./voucher-download";
 import {WhatsAppMessages} from "./whatsapp";
 import CustomerPhoneInput from "./customer-phone-input";
+import CustomerImport from "./customer-import";
 
 const money = (value) =>
   new Intl.NumberFormat("id-ID", {
@@ -120,10 +121,11 @@ export function CustomerPicker({ api, branch, selected, onSelect }) {
   );
 }
 
-export default function Customers({ api, branch, editable = true,initialCustomer=null,canWhatsApp=false }) {
+export default function Customers({ api, branch, branchName, editable = true,initialCustomer=null,canWhatsApp=false }) {
   const [selected, setSelected] = useState(initialCustomer);
   useEffect(()=>{if(initialCustomer)setSelected(initialCustomer);},[initialCustomer]);
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [revision, setRevision] = useState(0);
   return (
     <div className="stack">
@@ -135,16 +137,19 @@ export default function Customers({ api, branch, editable = true,initialCustomer
             Riwayat treatment dan perhatian personal, dalam satu profil.
           </p>
         </div>
-        <button
+        <div className="actions"><button
           className="primary"
           disabled={!editable}
-          onClick={() => setCreating((value) => !value)}
+          onClick={() => { setCreating(value => !value); setImporting(false); }}
           aria-expanded={creating}
         >
           <Icon name="plus" />
           Tambah customer
         </button>
+        <button disabled={!editable} onClick={() => { setImporting(value => !value); setCreating(false); }} aria-expanded={importing}>Import Google CSV</button></div>
       </div>
+      {importing && editable && <CustomerImport key={branch} api={api} branch={branch} branchName={branchName}
+        close={() => setImporting(false)} imported={id => { if (id) setSelected(id); setRevision(value => value + 1); }} />}
       {creating && editable && (
         <CreateCustomer
           api={api}

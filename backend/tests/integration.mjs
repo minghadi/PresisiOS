@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
 import {randomBytes} from 'node:crypto';
 import {verifyAddOns} from './addons-http.mjs';
+import {verifyGoogleContacts} from './google-contacts-http.mjs';
 
 const backend = fileURLToPath(new URL('../', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'kamalaya-symfony-'));
@@ -148,9 +149,12 @@ try {
   const baseHr = await owner('hrd?branch=1');
   assert.equal(baseHr.from, '2026-11-01'); assert.equal(baseHr.to, '2026-11-30');
   assert.equal(baseHr.summaries.length, 1);
-  assert.equal(baseHr.summaries[0].commission, 30000);
+  assert.equal(baseHr.summaries[0].commission, 32500);
+  assert.equal(baseHr.summaries[0].basis_amount, 130000);
+  assert.equal(baseHr.summaries[0].treatments[0].basis_amount, 130000);
+  assert.equal(baseHr.summaries[0].treatments[0].amount, 120000);
   assert.equal(baseHr.summaries[0].daily_allowance, 25000);
-  assert.equal(baseHr.summaries[0].estimated_total, 55000);
+  assert.equal(baseHr.summaries[0].estimated_total, 57500);
   await manager('hrd?branch=1');
   await manager('hrd?branch=2', undefined, 403);
   await manager('hrd/settings?branch=2', undefined, 403);
@@ -179,7 +183,7 @@ try {
   assert.equal(rates.defaults.commission_basis_points, 2500);
   assert.equal(rates.rates[0].daily_allowance, 30000);
   const unchanged = await manager(`hrd?branch=1&therapist=${therapist.id}`);
-  assert.equal(unchanged.summaries[0].commission, 30000);
+  assert.equal(unchanged.summaries[0].commission, 32500);
   assert.equal(unchanged.summaries[0].daily_allowance, 25000);
   await manager('hrd/settings', { branch_id: 2, effective_from: '2026-11-27', commission_basis_points: 3000, daily_allowance: 30000 }, 403);
   await manager('hrd/settings', { branch_id: 1, effective_from: '2026-11-27', commission_basis_points: 10001, daily_allowance: 30000 }, 400);
@@ -217,12 +221,12 @@ try {
   const calculated = await manager(`hrd?branch=1&therapist=${therapist.id}`);
   const summary = calculated.summaries[0];
   assert.equal(summary.treatment_count, 3);
-  assert.equal(summary.basis_amount, 320002);
-  assert.equal(summary.commission, 90001);
+  assert.equal(summary.basis_amount, 330002);
+  assert.equal(summary.commission, 92501);
   assert.equal(summary.attendance_days, 3);
   assert.equal(summary.daily_allowance, 85000);
   assert.equal(summary.fines, 15000);
-  assert.equal(summary.estimated_total, 160001);
+  assert.equal(summary.estimated_total, 162501);
   assert.equal(calculated.violations.length, 3);
   const publicState = await kasir('state');
   assert.ok(!publicState.audit.some(a => a.action.startsWith('HRD:')));
@@ -434,7 +438,7 @@ try {
   assert.deepEqual(personalState.bookings, []);
   assert.ok(!("my" in personalState.permissions));
   assert.equal((await owner('state?branch=2')).vouchers.length, 0);
-  assert.equal((await owner(`hrd?branch=1&therapist=${therapist.id}`)).summaries[0].commission, 90001);
+  assert.equal((await owner(`hrd?branch=1&therapist=${therapist.id}`)).summaries[0].commission, 92501);
   const voucherCsv = await owner('export');
   assert.ok(voucherCsv.includes(cashVoucher.code));
   assert.ok(voucherCsv.includes('gift-voucher'));
@@ -489,8 +493,9 @@ try {
   `, join(dir, 'legacy.sqlite3')], { cwd: backend, env });
   await owner('ai/knowledge', { title: 'Privat owner', body: 'Konteks uji', audience: 'owner', active: true });
   await owner('ai/chat', { message: 'Ringkasan', history: [] }, 503);
-  const draft = await owner('studio', { title: 'Konten uji', brief: 'Relaksasi', platform: 'Instagram Reels', duration: 30, tone: 'Hangat', goal: 'Informasi', sources: 'Bukti uji', script: '' });
-  await owner(`studio/${draft.id}/advance`, {}, 503); await owner(`studio/${draft.id}/approve`, {}, 409);
+  await owner('studio', undefined, 410);
+  await owner('studio', { title: 'Removed feature' }, 410);
+  await owner('studio/1/advance', {}, 410); await owner('studio/1/approve', {}, 410);
   const integrations = await owner('integrations'); assert.equal(integrations.items.length, 3);
   await owner('integrations/firecrawl', { key: 'test-only-api-key-1234' });
   const configured = await owner('integrations');
@@ -521,6 +526,8 @@ try {
   assert.equal(access.values.manager.hrd, 1);
   assert.equal(access.values.kasir.reservations, 2);
   assert.equal(access.values.ob.reservations, 0);
+  assert.equal(access.values.owner.studio, undefined);
+  assert.ok(!access.features.some(feature=>feature.id==='studio'));
   assert.ok(access.features.length >= 25);
   await manager('access', undefined, 403);
   await ob('access', undefined, 403);
@@ -539,7 +546,7 @@ try {
     for (const [role,feature,level] of changes) values[role][feature] = level;
     access = await owner('access', {revision:access.revision,values});
   }
-  await setAccess([['manager','reservations',1],['manager','customers',1],['manager','cash',1],['manager','catalog',1],['manager','studio',1],['manager','knowledge',1],['manager','integrations',1],['manager','hrd_commissions',1],['manager','hrd_violations',1],['manager','hrd-settings',1]]);
+  await setAccess([['manager','reservations',1],['manager','customers',1],['manager','cash',1],['manager','catalog',1],['manager','knowledge',1],['manager','integrations',1],['manager','hrd_commissions',1],['manager','hrd_violations',1],['manager','hrd-settings',1]]);
   await owner('access', {revision:access.revision-1,values:access.values}, 409);
   assert.equal((await manager('bootstrap')).permissions.reservations, 1);
   assert.ok((await manager('state')).bookings.length > 0);
@@ -547,10 +554,11 @@ try {
   await manager(`bookings/${first.id}/arrive`, {}, 403);
   await manager(`customers/${sari.id}/notes`, {booking_id:null,body:'Forbidden',revision:3}, 403);
   await manager('customers', {branch_id:1,name:'Forbidden'}, 403);
+  await manager('customers/import', {action:'preview',branch_id:1}, 403);
   await manager('cash', {branch_id:1,action:'open'}, 403);
   await manager('master', {kind:'service',id:2,price:1}, 403);
-  await manager('studio'); await manager('ai/knowledge'); await manager('integrations');
-  await manager('studio', {}, 403); await manager('ai/knowledge', {}, 403); await manager('integrations/firecrawl', {}, 403);
+  await manager('studio',undefined,410); await manager('ai/knowledge'); await manager('integrations');
+  await manager('studio', {}, 410); await manager('ai/knowledge', {}, 403); await manager('integrations/firecrawl', {}, 403);
   await manager('hrd/commissions', personalCommission, 403);
   await manager('hrd/violations', violation, 403);
   await manager('hrd/settings', {branch_id:1}, 403);
@@ -563,12 +571,12 @@ try {
   await manager('attendance', {user_id:cashier.id}, 400);
   await manager('attendance', {user_id:obPerson.id}, 400);
   await manager('attendance', {user_id:other.id}, 403);
-  await setAccess([['manager','reservations',0],['manager','attendance',0],['manager','customers',0],['manager','cash',0],['manager','catalog',0],['manager','studio',0],['manager','knowledge',0],['manager','integrations',0],['manager','hrd_violations',0],['manager','chat',0],['manager','therapist_services',0],['manager','queue_order',0]]);
+  await setAccess([['manager','reservations',0],['manager','attendance',0],['manager','customers',0],['manager','cash',0],['manager','catalog',0],['manager','knowledge',0],['manager','integrations',0],['manager','hrd_violations',0],['manager','chat',0],['manager','therapist_services',0],['manager','queue_order',0]]);
   const revoked = await manager('state');
   assert.deepEqual(revoked.bookings, []); assert.deepEqual(revoked.payments, []); assert.deepEqual(revoked.queue, []);
   assert.equal(revoked.permissions.reservations, 0);
   await manager('bookings', book('revoked'), 403);
-  await manager('customers', undefined, 403); await manager('studio', undefined, 403);
+  await manager('customers', undefined, 403); await manager('studio', undefined, 410);
   await manager('ai/knowledge', undefined, 403); await manager('integrations', undefined, 403);
   await manager('ai/chat', {message:'No access'}, 403);
   const privateHr = await manager('hrd');
@@ -675,6 +683,7 @@ try {
   await verifyBranchProfiles({owner,kasir,manager,client});
   await verifyWhatsApp({owner,kasir,manager,client,sql,mysql,directory:env.WHATSAPP_DATA_DIR});
   await verifyAddOns({owner,kasir,cashier,sql});
+  await verifyGoogleContacts({owner,kasir,manager});
   await owner('logout', {}); await owner('state', undefined, 401);
   await owner('login', { email: 'owner@example.test', password: 'wrong' }, 401);
   await owner('login', { email: 'owner@example.test', password: 'Test-password-123' });
@@ -687,13 +696,6 @@ try {
   await kasir('state', undefined, 401);
   const invalid = client(); for (let i = 0; i < 8; i++) await invalid('login', { email: 'none@example.test', password: 'wrong' }, 401);
   await invalid('login', { email: 'none@example.test', password: 'wrong' }, 429);
-  const verdict = execFileSync('php', ['-r', `require 'vendor/autoload.php';
-    $qc=['pass'=>true,'gates'=>[true,true,true,true,true],'evidence'=>'Uji','scores'=>array_fill_keys(['merek','akurasi','relevansi','hook','nilai','cta','produksi'],9)];
-    $pass=App\\AiService::verdict($qc,$qc); if (!$pass[0]) exit(1);
-    $qc['scores']['merek']=8.9; if (App\\AiService::verdict($qc,$qc)[0]) exit(2);
-    $qc['scores']['merek']=9; $qc['gates'][4]=false; if (App\\AiService::verdict($qc,$qc)[0]) exit(3);
-    echo 'QC gates passed';`], { cwd: backend }).toString();
-  assert.equal(verdict, 'QC gates passed');
   console.log(`Passed ${checks} HTTP checks against Symfony (${mysql ? 'MySQL' : postgres ? 'PostgreSQL' : 'SQLite'}). Isolated database only.`);
   if (uiMode) {
     if(mysql && process.argv.includes('--whatsapp-worker')){

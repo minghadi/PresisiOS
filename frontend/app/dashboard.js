@@ -47,7 +47,6 @@ const menu = [
   ["settings", "Settings", "settings"],
   ["catalog", "Produk / Jasa", "list"],
   ["inventory", "Inventory", "box"],
-  ["studio", "Content Studio", "users"],
   ["knowledge", "Pengetahuan AI", "shield"],
   ["integrations", "Integrasi API", "settings"],
 ];
@@ -1408,6 +1407,7 @@ export default function Dashboard() {
             key={branch}
             api={api}
             branch={branch}
+            branchName={data.branches.find(item => item.id === branch)?.name}
             initialCustomer={customerFocus}
             canWhatsApp={can('whatsapp')}
             editable={can("customers", 2)}
@@ -1690,17 +1690,6 @@ export default function Dashboard() {
         return (
           <OwnerTools
             type="knowledge"
-            api={api}
-            form={form}
-            mutate={mutate}
-            revision={refresh}
-            editable={can(view, 2)}
-          />
-        );
-      case "studio":
-        return (
-          <OwnerTools
-            type="studio"
             api={api}
             form={form}
             mutate={mutate}
@@ -2308,260 +2297,50 @@ function Pos({ data, day, branch, api, saved, initial = null, cancel }) {
 function OwnerTools({ type, api, form, mutate, revision, editable }) {
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
   const path = type === "knowledge" ? "ai/knowledge" : type;
   useEffect(() => {
     const controller = new AbortController();
-    api(path, undefined, controller.signal)
-      .then(setResult)
-      .catch((e) => {
-        if (e.name !== "AbortError") setError(e.message);
-      });
+    api(path, undefined, controller.signal).then(setResult).catch(e => {
+      if (e.name !== "AbortError") setError(e.message);
+    });
     return () => controller.abort();
   }, [path, api, revision]);
   function knowledge(item = {}) {
-    form(
-      item.id ? "Edit pengetahuan" : "Tambah pengetahuan",
-      [
-        field("Judul", "title", "text", item.title || "", { maxLength: 120 }),
-        field("Isi", "body", "textarea", item.body || "", { maxLength: 16000 }),
-        choice(
-          "Akses",
-          "audience",
-          [
-            ["team", "Seluruh tim"],
-            ["owner", "Owner"],
-          ],
-          item.audience || "team",
-        ),
-        field("Aktif", "active", "checkbox", item.active ?? true),
-      ],
-      (p) => mutate(path, { ...p, id: item.id }),
-    );
+    form(item.id ? "Edit pengetahuan" : "Tambah pengetahuan", [
+      field("Judul", "title", "text", item.title || "", { maxLength: 120 }),
+      field("Isi", "body", "textarea", item.body || "", { maxLength: 16000 }),
+      choice("Akses", "audience", [["team", "Seluruh tim"], ["owner", "Owner"]], item.audience || "team"),
+      field("Aktif", "active", "checkbox", item.active ?? true),
+    ], values => mutate(path, { ...values, id: item.id }));
   }
-  function draft(item = {}) {
-    form(
-      item.id ? "Revisi draft" : "Draft konten baru",
-      [
-        field("Judul", "title", "text", item.title || "", { maxLength: 120 }),
-        field("Brief", "brief", "textarea", item.brief || "", {
-          maxLength: 1200,
-        }),
-        choice(
-          "Platform",
-          "platform",
-          [
-            ["Instagram Reels", "Instagram Reels"],
-            ["TikTok", "TikTok"],
-          ],
-          item.platform || "Instagram Reels",
-        ),
-        choice(
-          "Durasi",
-          "duration",
-          [
-            [20, "20 detik"],
-            [30, "30 detik"],
-            [40, "40 detik"],
-          ],
-          item.duration || 30,
-        ),
-        field("Gaya", "tone", "text", item.tone || "Hangat dan tenang"),
-        field("Tujuan", "goal", "text", item.goal || "Pengenalan layanan"),
-        field(
-          "Sumber, bukti, dan tanggal observasi",
-          "sources",
-          "textarea",
-          item.sources || "",
-          { required: false, maxLength: 16000 },
-        ),
-        field("Script", "script", "textarea", item.script || "", {
-          required: false,
-          maxLength: 20000,
-        }),
-      ],
-      (p) => mutate(path, { ...p, id: item.id, duration: Number(p.duration) }),
-      item.id
-        ? "Menyimpan revisi akan mengulang evaluasi dari riset."
-        : "Isi bukti sebelum menjalankan tahap AI.",
-    );
-  }
-  async function advance(item, action) {
-    setBusy(true);
-    setError("");
-    try {
-      await mutate(`studio/${item.id}/${action}`, {});
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  if (error && !result)
-    return (
-      <div role="alert" className="form-error">
-        {error}
-      </div>
-    );
+  if (error && !result) return <div role="alert" className="form-error">{error}</div>;
   if (!result) return <p>Memuat…</p>;
-  if (type === "integrations")
-    return (
-      <div className="stack">
-        {result.items.map((item) => (
-          <Panel key={item.provider} title={item.name}>
-            <p>
-              {item.configured
-                ? `Tersimpan · ${item.masked}`
-                : "Belum dikonfigurasi"}
-            </p>
-            <div className="actions section-gap">
-              <button
-                disabled={!editable}
-                onClick={() =>
-                  form(
-                    `API key ${item.name}`,
-                    [
-                      field("API key", "key", "password", "", {
-                        minLength: 8,
-                        maxLength: 4096,
-                        autoComplete: "off",
-                      }),
-                    ],
-                    (p) => mutate(`integrations/${item.provider}`, p),
-                  )
-                }
-              >
-                {item.configured ? "Ganti key" : "Tambah key"}
-              </button>
-              {item.configured && (
-                <button
-                  disabled={!editable}
-                  onClick={() =>
-                    form(
-                      "Hapus API key",
-                      [],
-                      () =>
-                        mutate(`integrations/${item.provider}`, {
-                          action: "delete",
-                        }),
-                      `Hapus key ${item.name} dari penyimpanan lokal.`,
-                    )
-                  }
-                >
-                  Hapus key
-                </button>
-              )}
-            </div>
-          </Panel>
-        ))}
+  if (type === "integrations") return <div className="stack">
+    {result.items.map(item => <Panel key={item.provider} title={item.name}>
+      <p>{item.configured ? `Tersimpan · ${item.masked}` : "Belum dikonfigurasi"}</p>
+      <div className="actions section-gap">
+        <button disabled={!editable} onClick={() => form(`API key ${item.name}`, [
+          field("API key", "key", "password", "", { minLength: 8, maxLength: 4096, autoComplete: "off" }),
+        ], values => mutate(`integrations/${item.provider}`, values))}>{item.configured ? "Ganti key" : "Tambah key"}</button>
+        {item.configured && <button disabled={!editable} onClick={() => form("Hapus API key", [],
+          () => mutate(`integrations/${item.provider}`, { action: "delete" }),
+          `Hapus key ${item.name} dari penyimpanan lokal.`)}>Hapus key</button>}
       </div>
-    );
-  return (
-    <div className="stack">
-      <div className="actions">
-        <button
-          className="primary"
-          disabled={!editable}
-          onClick={() => (type === "knowledge" ? knowledge() : draft())}
-        >
-          {type === "knowledge" ? "Tambah pengetahuan" : "Draft baru"}
-        </button>
-        <span className="muted">
-          AI {result.connected ? "dikonfigurasi" : "belum terhubung"}
-        </span>
-      </div>
-      {error && (
-        <div role="alert" className="form-error">
-          {error}
-        </div>
-      )}
-      {!result.items.length && <Empty />}
-      {result.items.map((item) => (
-        <Panel
-          key={item.id}
-          title={item.title}
-          action={
-            <button
-              className="small"
-              disabled={!editable || busy || item.status === "processing"}
-              onClick={() =>
-                type === "knowledge" ? knowledge(item) : draft(item)
-              }
-            >
-              Edit
-            </button>
-          }
-        >
-          {type === "knowledge" ? (
-            <>
-              <p className="knowledge-preview">{item.body}</p>
-              <small>
-                {item.audience === "owner" ? "Owner" : "Seluruh tim"} ·{" "}
-                {item.active ? "Aktif" : "Nonaktif"}
-              </small>
-            </>
-          ) : (
-            <>
-              <div className="row">
-                <Badge>{item.status}</Badge>
-                <small>
-                  Revisi {item.revision} · {item.stage}/5 tahap
-                </small>
-              </div>
-              <p className="section-gap">{item.brief}</p>
-              <pre className="output-text">{item.script}</pre>
-              <div className="actions section-gap">
-                <button
-                  disabled={!editable || busy || item.status !== "draft"}
-                  onClick={() => advance(item, "advance")}
-                >
-                  {busy
-                    ? "Menjalankan…"
-                    : `Jalankan ${result.stages[item.stage] || "tahap berikut"}`}
-                </button>
-                {item.status === "ready" && (
-                  <button
-                    className="primary"
-                    disabled={!editable || busy}
-                    onClick={() => advance(item, "approve")}
-                  >
-                    Setujui versi
-                  </button>
-                )}
-                <button
-                  onClick={() => {
-                    const blob = new Blob([item.title, "\n\n", item.script], {
-                      type: "text/plain;charset=utf-8",
-                    });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement("a");
-                    a.href = url;
-                    a.download = `kamalaya-draft-${item.id}.txt`;
-                    a.click();
-                    URL.revokeObjectURL(url);
-                  }}
-                >
-                  Unduh teks
-                </button>
-              </div>
-              {JSON.parse(item.outputs).map((output, i) => (
-                <details className="section-gap" key={i}>
-                  <summary>{result.stages[i]}</summary>
-                  <pre className="output-text">{output.text}</pre>
-                  {output.evidence && <p>{output.evidence}</p>}
-                  {output.scores && (
-                    <pre className="output-text">
-                      {JSON.stringify(output.scores, null, 2)}
-                    </pre>
-                  )}
-                </details>
-              ))}
-            </>
-          )}
-        </Panel>
-      ))}
+    </Panel>)}
+  </div>;
+  return <div className="stack">
+    <div className="actions">
+      <button className="primary" disabled={!editable} onClick={() => knowledge()}>Tambah pengetahuan</button>
+      <span className="muted">AI {result.connected ? "dikonfigurasi" : "belum terhubung"}</span>
     </div>
-  );
+    {error && <div role="alert" className="form-error">{error}</div>}
+    {!result.items.length && <Empty />}
+    {result.items.map(item => <Panel key={item.id} title={item.title}
+      action={<button className="small" disabled={!editable} onClick={() => knowledge(item)}>Edit</button>}>
+      <p className="knowledge-preview">{item.body}</p>
+      <small>{item.audience === "owner" ? "Owner" : "Seluruh tim"} · {item.active ? "Aktif" : "Nonaktif"}</small>
+    </Panel>)}
+  </div>;
 }
 
 function Chat({ api, branch, day }) {

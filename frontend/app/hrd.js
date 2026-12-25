@@ -371,8 +371,8 @@ export default function Hrd({ api, branch, today, openSettings, can }) {
               <div>
                 <h2>Komisi terapis</h2>
                 <small>
-                  Treatment selesai dan lunas, dihitung dari nilai pembayaran
-                  setelah diskon.
+                  Treatment selesai dan lunas. Komisi dihitung dari harga awal
+                  transaksi, termasuk Add On, sebelum diskon.
                 </small>
               </div>
               <button
@@ -441,7 +441,7 @@ export default function Hrd({ api, branch, today, openSettings, can }) {
                       <th>Transaksi</th>
                       <th>Selesai</th>
                       <th>Layanan</th>
-                      <th>Nilai pembayaran</th>
+                      <th>Dasar komisi sebelum diskon</th>
                       <th>Tarif komisi</th>
                       <th>Komisi</th>
                     </tr>
@@ -454,7 +454,7 @@ export default function Hrd({ api, branch, today, openSettings, can }) {
                         </td>
                         <td>{dateLabel(t.actual_end.slice(0, 10))}</td>
                         <td>{t.service_name}{t.addons?.map(line=><small key={line.service_id}>Add On · {line.name} × {line.quantity}</small>)}</td>
-                        <td>{money(t.amount)}</td>
+                        <td>{money(t.basis_amount)}<small>Dibayar {money(t.amount)}</small></td>
                         <td>{percent(t.commission_basis_points)}</td>
                         <td>{money(t.commission)}</td>
                       </tr>

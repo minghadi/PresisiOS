@@ -2,7 +2,7 @@
 namespace App;
 
 use Symfony\Component\HttpFoundation\{Request, Response, JsonResponse};
-use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+use Symfony\Component\HttpKernel\Exception\{HttpException,HttpExceptionInterface};
 
 class ApiController
 {
@@ -19,7 +19,7 @@ class ApiController
             }
             $this->operations->user = $user;
             if (!$request->isMethod('GET')) {
-                $limit = preg_match('#^branches(?:/\d+)?$#',$path) ? 3000000 : 64000;
+                $limit = $path === 'customers/import' || preg_match('#^branches(?:/\d+)?$#',$path) ? 3000000 : 64000;
                 Database::check(strlen($request->getContent()) <= $limit, 'Data formulir terlalu besar.', 413);
                 Database::check($session->has('csrf') && hash_equals($session->get('csrf'), $request->headers->get('X-CSRF-Token', '')), 'Sesi formulir berakhir. Muat ulang halaman.', 403);
                 $origin = $request->headers->get('Origin');
@@ -36,7 +36,9 @@ class ApiController
             if (!in_array($path, ['bootstrap', 'setup', 'login'], true)) {
                 Database::check($user !== null, 'Silakan masuk kembali.', 401);
             }
-            if ($path === 'whatsapp' || str_starts_with($path,'whatsapp/')) {
+            if ($path === 'studio' || str_starts_with($path, 'studio/')) {
+                throw new HttpException(410, 'Fitur Content Studio telah dihapus.');
+            } elseif ($path === 'whatsapp' || str_starts_with($path,'whatsapp/')) {
                 $result = (new WhatsAppService($this->db,$this->operations))->dispatch($request,$path,$payload);
             } elseif ($path === 'inventory' || str_starts_with($path,'inventory/')) {
                 $result = (new InventoryService($this->db,$this->operations))->dispatch($request,$path,$payload);
@@ -48,7 +50,7 @@ class ApiController
                 $result = $this->customers->dispatch($request, $path, $payload);
             } elseif ($path === 'hrd' || str_starts_with($path, 'hrd/')) {
                 $result = $this->hr->dispatch($request, $path, $payload);
-            } elseif (str_starts_with($path, 'ai/') || str_starts_with($path, 'studio') || str_starts_with($path, 'integrations')) {
+            } elseif (str_starts_with($path, 'ai/') || str_starts_with($path, 'integrations')) {
                 $result = $this->ai->dispatch($request, $path, $payload);
             } else {
                 $result = $this->operations->dispatch($request, $path, $payload);

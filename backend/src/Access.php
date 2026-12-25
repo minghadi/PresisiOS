@@ -33,7 +33,6 @@ class Access
         'hrd-settings' => ['Settings · uang harian', ['manager' => 2]],
         'access' => ['Settings · alokasi akses role', []],
         'backup' => ['Unduh backup database', []],
-        'studio' => ['Content Studio', []],
         'knowledge' => ['Pengetahuan AI', []],
         'integrations' => ['Integrasi API', []],
         'chat' => ['Asisten AI', ['manager' => 2, 'kasir' => 2, 'terapis' => 2, 'ob' => 2]],

@@ -7,7 +7,6 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class AiService
 {
-    private const STAGES = ['Research','QC Research','Script Writer','QC Script','Project Manager'];
     private const PROVIDERS = ['firecrawl' => 'Firecrawl','apify' => 'Apify','brightdata' => 'Bright Data'];
     public function __construct(private Database $db, private Operations $operations) {}
 
@@ -36,12 +35,11 @@ class AiService
     public function dispatch(Request $request, string $path, array $p): array
     {
         if ($path === 'ai/chat' && $request->isMethod('POST')) { return $this->chat($request,$p); }
-        $feature = str_starts_with($path, 'ai/knowledge') ? 'knowledge' : (str_starts_with($path, 'studio') ? 'studio' : 'integrations');
+        $feature = str_starts_with($path, 'ai/knowledge') ? 'knowledge' : 'integrations';
         $this->operations->allow($feature, $request->isMethod('GET') ? 1 : 2);
         if ($request->isMethod('GET')) {
             return match ($path) {
                 'ai/knowledge' => ['items' => $this->db->rows('SELECT * FROM ai_knowledge ORDER BY id DESC'),'connected' => $this->key() !== '', 'model' => $this->model()],
-                'studio' => ['items' => $this->db->rows('SELECT * FROM studio_drafts ORDER BY id DESC'),'stages' => self::STAGES,'connected' => $this->key() !== ''],
                 'integrations' => ['items' => array_map(function ($provider) {
                     $row = $this->db->one('SELECT suffix,updated_at FROM integration_credentials WHERE provider=?',[$provider]);
                     return ['provider' => $provider,'name' => self::PROVIDERS[$provider],'configured' => (bool) $row,'masked' => $row ? '••••••••'.$row['suffix'] : '', 'updated_at' => $row['updated_at'] ?? null];
@@ -61,9 +59,7 @@ class AiService
                 $this->db->run('INSERT INTO ai_knowledge(title,body,audience,active,updated_at) VALUES(?,?,?,?,?)',$values);
             }
             $this->operations->audit('Pengetahuan AI diperbarui',['title' => $title,'audience' => $p['audience']]);
-        } elseif ($path === 'studio') { return $this->saveDraft($p); }
-        elseif (preg_match('#^studio/(\d+)/(advance|approve)$#',$path,$m)) { $this->advance((int) $m[1],$m[2]); }
-        elseif (preg_match('#^integrations/(firecrawl|apify|brightdata)$#',$path,$m)) { $this->integration($m[1],$p); }
+        } elseif (preg_match('#^integrations/(firecrawl|apify|brightdata)$#',$path,$m)) { $this->integration($m[1],$p); }
         else { throw new HttpException(404,'Tindakan tidak ditemukan.'); }
         return ['ok' => true];
     }
@@ -101,72 +97,6 @@ class AiService
         $this->db->begin();
         $this->operations->audit('Chat AI',['model' => $this->model(),'knowledge_ids' => array_column($notes,'id')],$this->operations->user['branch_id']);
         return ['answer' => $answer,'as_of' => $context['snapshot_time'],'scope' => $context['scope'],'sources' => array_map(fn($n) => ['id' => $n['id'],'title' => $n['title']],$notes)];
-    }
-
-    private function saveDraft(array $p): array
-    {
-        Database::check(in_array($p['platform'] ?? '',['Instagram Reels','TikTok'],true),'Platform tidak valid.');
-        Database::check(in_array($p['duration'] ?? 0,[20,30,40],true),'Durasi tidak valid.');
-        $values = [Database::text($p['title'] ?? null,120),Database::text($p['brief'] ?? null,1200),$p['platform'],$p['duration'],Database::text($p['tone'] ?? null),Database::text($p['goal'] ?? null),mb_substr((string) ($p['sources'] ?? ''),0,16000),mb_substr((string) ($p['script'] ?? ''),0,20000)];
-        $id = $p['id'] ?? null;
-        if ($id) {
-            $old = $this->db->one('SELECT * FROM studio_drafts WHERE id=?',[$id]); Database::check((bool) $old,'Draft tidak ditemukan.',404);
-            Database::check($old['status'] !== 'processing','Tahap AI masih berjalan.',409);
-            Database::check($old['revision'] < 4,'Batas tiga revisi tercapai. Simpan sebagai kandidat baru.',409);
-            $this->db->run("UPDATE studio_drafts SET title=?,brief=?,platform=?,duration=?,tone=?,goal=?,sources=?,script=?,stage=0,revision=revision+1,status='draft',outputs='[]',updated_at=? WHERE id=?",[...$values,Database::stamp(),$id]);
-        } else {
-            $id = $this->db->run('INSERT INTO studio_drafts(title,brief,platform,duration,tone,goal,sources,script,created_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)',[...$values,$this->operations->user['id'],Database::stamp()]);
-        }
-        $this->operations->audit('Studio: draft disimpan',['id' => $id]); return ['id' => $id];
-    }
-
-    public static function verdict(array $qc, array $pm): array
-    {
-        $scores = []; $weights = [.20,.20,.15,.15,.10,.10,.10];
-        foreach (['merek','akurasi','relevansi','hook','nilai','cta','produksi'] as $name) {
-            $a = $qc['scores'][$name] ?? null; $b = $pm['scores'][$name] ?? null;
-            foreach ([$a,$b] as $value) { if ((!is_int($value) && !is_float($value)) || $value < 0 || $value > 10) { return [false,null]; } }
-            $scores[] = min($a,$b);
-        }
-        $total = array_sum(array_map(fn($v,$w) => $v*$w,$scores,$weights));
-        $gates = true;
-        foreach ([$qc,$pm] as $evaluation) {
-            $gates = $gates && ($evaluation['pass'] ?? false) === true && ($evaluation['gates'] ?? []) === [true,true,true,true,true] && !empty($evaluation['evidence']);
-        }
-        return [$gates && $total >= 9 && min($scores) >= 8 && $scores[0] >= 9 && $scores[1] >= 9,$total];
-    }
-
-    private function advance(int $id, string $action): void
-    {
-        $d = $this->db->one('SELECT * FROM studio_drafts WHERE id=?',[$id]); Database::check((bool) $d,'Draft tidak ditemukan.',404);
-        if ($action === 'approve') {
-            Database::check($d['status'] === 'ready','Hanya versi yang lolos QC/PM dapat disetujui.',409);
-            $this->db->run("UPDATE studio_drafts SET status='approved',updated_at=? WHERE id=?",[Database::stamp(),$id]);
-            $this->operations->audit('Studio: versi disetujui',['id' => $id,'revision' => $d['revision']]); return;
-        }
-        Database::check(!in_array($d['status'],['processing','ready','hold','approved'],true),'Draft tidak dapat dilanjutkan pada status ini.',409);
-        Database::check($this->key() !== '','Hubungkan OPENAI_API_KEY pada server terlebih dahulu.',503);
-        Database::check(trim($d['sources']) !== '','Isi sumber beserta bukti dan tanggal observasi dahulu.');
-        $stage = $d['stage']; Database::check($stage < 5,'Seluruh tahap sudah selesai.');
-        $this->db->run("UPDATE studio_drafts SET status='processing',updated_at=? WHERE id=?",[Database::stamp(),$id]); $this->db->finish(true);
-        try {
-            $notes = $this->db->rows("SELECT title,body FROM ai_knowledge WHERE active=1".($this->operations->can('knowledge') ? '' : " AND audience='team'"));
-            $prompt = str_replace('{stage}',self::STAGES[$stage],file_get_contents(dirname(__DIR__).'/resources/studio.txt'));
-            $raw = $this->call($prompt,[['role' => 'user','content' => json_encode(['draft' => $d,'knowledge' => $notes],JSON_UNESCAPED_UNICODE)]],3500);
-            $result = json_decode(preg_replace('/^```json\s*|\s*```$/','',trim($raw)),true,512,JSON_THROW_ON_ERROR);
-            Database::check(is_array($result) && is_string($result['text'] ?? null),'Format jawaban AI tidak valid.',502);
-            $outputs = json_decode($d['outputs'],true); $status = 'draft';
-            if (in_array($stage,[1,3],true) && ($result['pass'] ?? false) !== true) { $status = 'hold'; }
-            if ($stage === 4) { [$pass,$score] = self::verdict($outputs[3],$result); $result['effective_score'] = $score; $status = $pass ? 'ready' : 'hold'; }
-            $outputs[] = $result;
-            $this->db->begin();
-            $this->db->run('UPDATE studio_drafts SET outputs=?,script=?,stage=?,status=?,updated_at=? WHERE id=?',[json_encode($outputs,JSON_UNESCAPED_UNICODE),$stage === 2 ? $result['text'] : $d['script'],$stage+1,$status,Database::stamp(),$id]);
-            $this->operations->audit('Studio: '.self::STAGES[$stage],['id' => $id,'revision' => $d['revision'],'status' => $status]);
-        } catch (\Throwable $e) {
-            $this->db->finish(false); $this->db->begin();
-            $this->db->run("UPDATE studio_drafts SET status='hold',updated_at=? WHERE id=?",[Database::stamp(),$id]); $this->db->finish(true);
-            throw new HttpException(502,'Tahap AI gagal atau format tidak valid. Draft ditahan, edit/revisi untuk mencoba kembali.');
-        }
     }
 
     private function integration(string $provider, #[\SensitiveParameter] array $p): void
